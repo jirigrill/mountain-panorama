@@ -80,6 +80,7 @@ export default tseslint.config(
       },
     },
     rules: {
+      "complexity": ["error", { max: 15, variant: "modified" }],
       "local/no-silent-catch": "error",
       "@typescript-eslint/ban-ts-comment": "error",
       "@typescript-eslint/no-explicit-any": "error",
