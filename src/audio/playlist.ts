@@ -14,10 +14,6 @@ export class PlaylistRotator {
   ) {}
 
   nextTrack(): AudioTrack | null {
-    void this.tracks;
-    void this.rng;
-    void this.clock;
-    void this.options;
-    throw new Error("PlaylistRotator.nextTrack is not implemented yet");
+    throw new Error(`PlaylistRotator.nextTrack is not implemented yet (tracks=${String(this.tracks.length)}, window=${String(this.options.noRepeatWindow)}, rng=${typeof this.rng}, clock=${typeof this.clock})`);
   }
 }

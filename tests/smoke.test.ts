@@ -96,11 +96,13 @@ describe("mountain-panorama v0 smoke checks", () => {
       feeds,
       tracks: [{ id: "t1", title: "Alpine Mist", durationSec: 180 }],
       audioSink: createMemoryAudioSink(),
-      fetchLike: async () =>
-        new Response(brightBytes, {
-          status: 200,
-          headers: { "content-type": "image/jpeg" },
-        }),
+      fetchLike: () =>
+        Promise.resolve(
+          new Response(brightBytes, {
+            status: 200,
+            headers: { "content-type": "image/jpeg" },
+          }),
+        ),
     });
 
     const state = controller.start();

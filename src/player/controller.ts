@@ -39,9 +39,9 @@ export class PlayerController {
     return this.getState();
   }
 
-  async nextWebcam(): Promise<PlayerState> {
+  nextWebcam(): Promise<PlayerState> {
     this.cycler.next();
-    return this.getState();
+    return Promise.resolve(this.getState());
   }
 
   async fetchActiveFrame(): Promise<Uint8Array | null> {
@@ -51,7 +51,7 @@ export class PlayerController {
     }
     const response = await this.fetchLike(active.imageUrl);
     if (!response.ok) {
-      throw new Error(`Failed to fetch webcam frame: HTTP ${response.status}`);
+      throw new Error(`Failed to fetch webcam frame: HTTP ${String(response.status)}`);
     }
     return new Uint8Array(await response.arrayBuffer());
   }

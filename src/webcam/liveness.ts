@@ -5,10 +5,10 @@ export interface LivenessOptions {
   maxRedirects?: number;
 }
 
-export async function checkWebcamLiveness(
+export function checkWebcamLiveness(
   _url: string,
   _fetchLike: FetchLike,
   _options?: LivenessOptions,
 ): Promise<LivenessResult> {
-  throw new Error("checkWebcamLiveness is not implemented yet");
+  return Promise.reject(new Error("checkWebcamLiveness is not implemented yet"));
 }
