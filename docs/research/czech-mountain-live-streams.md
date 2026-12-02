@@ -1,124 +1,124 @@
-# Průzkum zdrojů živých video streamů z českých hor
+# Czech Mountain Live Video Stream Sources Research
 
-**Ticket:** [jirigrill/mountain-panorama#2](https://github.com/jirigrill/mountain-panorama/issues/2)  
-**Blokuje:** [#6 Architektura v1](https://github.com/jirigrill/mountain-panorama/issues/6), [#8 Pravidla přepínání streamů a nočního režimu](https://github.com/jirigrill/mountain-panorama/issues/8)  
-**Metodika:** Ověřeno přímo vůči primárním zdrojům (inspekce HTML/JS přehrávačů, `curl -I` HTTP/CORS/iframe hlaviček, oficiální API dokumentace a licenčních podmínek).
-
----
-
-## Shrnutí (TL;DR)
-
-1. **Většina českých horských webkamer (ČHMÚ, Horská služba, Humlnet, Šumava.eu, Webkamery.live, Panomax) nejsou živé video streamy**, ale periodické JPEG snímky (obnovované po 1–10 minutách) nebo časosběry.
-2. **Pro legální, čistě klientskou v1 bez vlastního backendu je nejvhodnějším zdrojem skutečného živého videa YouTube Live** přes oficiální IFrame Player API (`<iframe>`). Nevyžaduje API klíč pro přehrávání, neřeší CORS a je výslovně povolen podmínkami YouTube.
-3. **HolidayInfo / Sitour a Feratel** (síť panoramatických kamer známá z *ČT Sport Panorama*) **neposkytují kontinuální HLS (`.m3u8`) živý stream**, ale periodicky nahrávané HD panoramatické klipy `.mp4` / `.webm` (obnovované každých ~5–15 minut). Navíc jde o komerční B2B síť — neautorizované přebírání streamů nebo partnerských exportů je v rozporu s podmínkami provozovatele.
-4. **Windy Webcams API v3** je legální a pokrývá stovky kamer v ČR, ale vyžaduje API klíč (`x-windy-api-key`), nemá otevřený CORS (vyžaduje lehký backend/proxy), tokeny na free tieru expirují po 10–15 minutách a většina kamer nabízí jen časosběr (`player.day`), nikoliv skutečný live stream (`player.live`).
-5. **Klíčový dopad na noční režim (#8):** Protože oficiální embedy (YouTube Live, Windy, IPCamLive) běží v cross-origin `<iframe>`, prohlížeč z nich nemůže číst pixely přes `<canvas>` (CORS/tainted canvas). Detekce tmy / nočního režimu pro iframe zdroje musí stát na **astronomickém výpočtu východu/západu slunce podle GPS souřadnic** (případně na náhledových obrázcích, kde to CORS dovolí), nikoliv na analýze pixelů videa.
+**Issue:** [jirigrill/mountain-panorama#2](https://github.com/jirigrill/mountain-panorama/issues/2)  
+**Blocks:** [#6 v1 Architecture](https://github.com/jirigrill/mountain-panorama/issues/6), [#8 Stream Switching & Night Mode Rules](https://github.com/jirigrill/mountain-panorama/issues/8)  
+**Methodology:** Verified directly against primary sources (inspection of HTML/JS players, `curl -I` HTTP/CORS/iframe headers, official API documentation, and license terms).
 
 ---
 
-## Srovnávací matice zdrojů
+## Summary (TL;DR)
 
-| Zdroj | Protokol / formát | Přehrávání v prohlížeči | Auth / stabilita URL | CORS / proxy | Podmínky použití (ToS) | Počet horských video kamer v ČR & spolehlivost |
+1. **Most Czech mountain webcams (ČHMÚ, Horská služba, Humlnet, Šumava.eu, Webkamery.live, Panomax) are not live video streams**, but periodic JPEG snapshots (refreshed every 1–10 minutes) or timelapses.
+2. **For a legal, purely client-side v1 without a custom backend, YouTube Live is the most suitable source of true live video** via the official IFrame Player API (`<iframe>`). It requires no API key for playback, avoids CORS issues, and is explicitly permitted by YouTube's Terms of Service.
+3. **HolidayInfo / Sitour and Feratel** (the panoramic camera network known from *ČT Sport Panorama*) **do not provide a continuous HLS (`.m3u8`) live stream**, but periodically uploaded HD panoramic `.mp4` / `.webm` clips (refreshed every ~5–15 minutes). Moreover, this is a commercial B2B network — unauthorized redistribution of streams or partner exports violates the operator's terms.
+4. **Windy Webcams API v3** is legal and covers hundreds of cameras in the Czech Republic, but requires an API key (`x-windy-api-key`), lacks open CORS (requiring a lightweight backend/proxy), expires free-tier tokens after 10–15 minutes, and most cameras only offer timelapses (`player.day`) rather than true live streams (`player.live`).
+5. **Key impact on night mode (#8):** Because official embeds (YouTube Live, Windy, IPCamLive) run inside a cross-origin `<iframe>`, the browser cannot read pixels from them via `<canvas>` (CORS/tainted canvas). Darkness detection / night mode for iframe sources must rely on **astronomical sunrise/sunset calculations based on GPS coordinates** (or preview thumbnails where CORS permits), rather than video pixel analysis.
+
+---
+
+## Source Comparison Matrix
+
+| Source | Protocol / Format | Browser Playback | Auth / URL Stability | CORS / Proxy | Terms of Service (ToS) | Czech Mountain Video Cameras & Reliability |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **YouTube Live** (lokální ISP, skiareály, CamStreamer) | Adaptivní stream uvnitř YT přehrávače | `<iframe>` (YouTube IFrame Player API) | Přehrávání **bez API klíče**; `videoId` se mění při restartu vysílání (stabilní jen `embed/live_stream?channel=...` pro 1-stream kanály) | **Přímo z klienta** (bez proxy); cross-origin iframe blokuje `<canvas>` | **Povoleno** přes oficiální Embeddable Player (nelze skrývat branding, extrahovat surový stream ani dávat za paywall) | ~20–50 aktivních horských streamů (nejsilnější Krkonoše, např. `@HDinternetsro`); vysoká dostupnost CDN, střední stabilita `videoId` |
-| **HolidayInfo / Sitour** (`holidayinfo.cz`, `exports.holidayinfo.cz`) | Periodické HD `.mp4` / `.webm` panoramatické klipy (5–15 min) | `<video>` nebo `<iframe>` (`camframe`) | Přímé exporty vyžadují placený partnerský token `dc=` / `account=`; `camid` je stabilní | `exports.holidayinfo.cz` vrací `Access-Control-Allow-Origin: *`; `camframe` nemá `X-Frame-Options` | **Komerční / restriktivní** — vyžaduje licenční smlouvu se Sitour; hotlinking cizích partnerských exportů porušuje ToS | ~50–80+ horských video kamer (nejširší pokrytí ČR: Krkonoše, Šumava, Jeseníky, Beskydy, Krušné hory, Dolní Morava); 99%+ v sezóně |
-| **Feratel** (`feratel.com`, `stsfc001.feratel.com`) | Periodické HD `.mp4` panoramatické klipy (~40 MB, stejná síť jako HolidayInfo) | `<video>` | Bez auth u ověřeného interního endpointu (`camId` shodné s HolidayInfo, např. `2116`), ale není to veřejné API | **Chybí `Access-Control-Allow-Origin`** (přehraje `<video>`, blokuje `<canvas>`) | **Komerční / restriktivní** — bez licence nepoužitelné pro veřejnou aplikaci 3. strany | Na `feratel.com` přímo syndikovány 4 české kamery (Medvědín, Černá hora, Dolní Morava, Praha); vysoká dostupnost |
-| **Windy Webcams API v3** (`api.windy.com`) | REST JSON + embedovatelný `<iframe>` (`player.live`, `player.day`) | `<iframe>` (po načtení URL z API) | **Vyžaduje API klíč** (`x-windy-api-key`); tokeny expirují po 10–15 min (Free) / 24 h (Pro) | **Vyžaduje backend/proxy** (chybí CORS na API + ochrana API klíče) | **Povoleno** dle Windy API Terms; Free tier vyžaduje atribuci (*„Webcams provided by Windy.com“*) a zpětný odkaz, přehrávač obsahuje reklamy | Stovky kamer v ČR (desítky v horách), ale **většina jsou časosběry/snímky**, jen menšina má `player.live`; vysoká spolehlivost API |
-| **IPCamLive** (`g0.ipcamlive.com`) | HLS (`.m3u8`) / WebRTC uvnitř embed přehrávače | `<iframe>` (`player.php?alias=...`) | `alias` statický pro iframe; interní `.m3u8` má dynamický session `token` | `<iframe>` přímo z klienta, **pokud majitel nezapne Domain Lock** | Komerční SaaS pro majitele kamer; chybí centrální katalog, bez souhlasu majitele riziko zablokování domény | Roztříštěné (~5–15 kamer, např. Lipno `alias=5afd345fa07a3`, menší areály/hotely) |
-| **ČHMÚ, Humlnet, Šumava.eu, Horská služba, Webkamery.live, Panomax** | **Statické JPEG snímky** (1–10 min) / časosběry | `<img>` (není video stream) | Různé | Různé | ČHMÚ otevřená data; ostatní portály většinou autorsky chráněné | **0 přímých live video streamů** (Humlnet své live video publikuje na YouTube) |
+| **YouTube Live** (local ISPs, ski resorts, CamStreamer) | Adaptive stream inside YT player | `<iframe>` (YouTube IFrame Player API) | Playback **without API key**; `videoId` changes on broadcast restart (only `embed/live_stream?channel=...` is stable for single-stream channels) | **Direct from client** (no proxy); cross-origin iframe blocks `<canvas>` | **Permitted** via official Embeddable Player (cannot hide branding, extract raw stream, or put behind a paywall) | ~20–50 active mountain streams (strongest in Krkonoše, e.g., `@HDinternetsro`); high CDN availability, medium `videoId` stability |
+| **HolidayInfo / Sitour** (`holidayinfo.cz`, `exports.holidayinfo.cz`) | Periodic HD `.mp4` / `.webm` panoramic clips (5–15 min) | `<video>` or `<iframe>` (`camframe`) | Direct exports require a paid partner token `dc=` / `account=`; `camid` is stable | `exports.holidayinfo.cz` returns `Access-Control-Allow-Origin: *`; `camframe` has no `X-Frame-Options` | **Commercial / restrictive** — requires a license agreement with Sitour; hotlinking third-party partner exports violates ToS | ~50–80+ mountain video cameras (broadest coverage in CZ: Krkonoše, Šumava, Jeseníky, Beskydy, Krušné hory, Dolní Morava); 99%+ in season |
+| **Feratel** (`feratel.com`, `stsfc001.feratel.com`) | Periodic HD `.mp4` panoramic clips (~40 MB, same network as HolidayInfo) | `<video>` | No auth on the verified internal endpoint (`camId` matches HolidayInfo, e.g., `2116`), but it is not a public API | **Missing `Access-Control-Allow-Origin`** (`<video>` plays, `<canvas>` is blocked) | **Commercial / restrictive** — unusable for a public third-party app without a license | 4 Czech cameras directly syndicated on `feratel.com` (Medvědín, Černá hora, Dolní Morava, Praha); high availability |
+| **Windy Webcams API v3** (`api.windy.com`) | REST JSON + embeddable `<iframe>` (`player.live`, `player.day`) | `<iframe>` (after fetching URL from API) | **Requires API key** (`x-windy-api-key`); tokens expire after 10–15 min (Free) / 24 h (Pro) | **Requires backend/proxy** (no CORS on API + API key protection) | **Permitted** under Windy API Terms; Free tier requires attribution (*"Webcams provided by Windy.com"*) and backlink, player contains ads | Hundreds of cameras in CZ (dozens in the mountains), but **most are timelapses/snapshots**, only a minority have `player.live`; high API reliability |
+| **IPCamLive** (`g0.ipcamlive.com`) | HLS (`.m3u8`) / WebRTC inside embed player | `<iframe>` (`player.php?alias=...`) | `alias` is static for iframe; internal `.m3u8` has a dynamic session `token` | `<iframe>` directly from client, **unless the owner enables Domain Lock** | Commercial SaaS for camera owners; no central catalog, risk of domain blocking without owner consent | Fragmented (~5–15 cameras, e.g., Lipno `alias=5afd345fa07a3`, smaller resorts/hotels) |
+| **ČHMÚ, Humlnet, Šumava.eu, Horská služba, Webkamery.live, Panomax** | **Static JPEG snapshots** (1–10 min) / timelapses | `<img>` (not a video stream) | Varies | Varies | ČHMÚ is open data; other portals are mostly copyright-protected | **0 direct live video streams** (Humlnet publishes its live video on YouTube) |
 
 ---
 
-## Detailní zjištění podle zdrojů
+## Detailed Findings by Source
 
-### 1. YouTube Live (české horské kanály, ISP a CamStreamer)
+### 1. YouTube Live (Czech mountain channels, ISPs, and CamStreamer)
 
-* **Protokol a přehrávání:** Adaptivní video stream uvnitř oficiálního přehrávače **YouTube IFrame Player API** (`https://www.youtube.com/embed/{videoId}` nebo `https://www.youtube-nocookie.com/embed/{videoId}`). Při přímém ověření živé krkonošské kamery (`https://www.youtube.com/embed/AH2DgVvfIwY`) vrací server `HTTP/2 200`, `cross-origin-resource-policy: cross-origin` a neblokuje vložení do `<iframe>`.
-* **Dostupnost bez API klíče a stabilita URL:**
-  * Pro samotné přehrávání v `<iframe>` **není potřeba API klíč ani přihlášení**.
-  * **Klíčové riziko — rotace `videoId`:** Pokud provozovatel kamery restartuje vysílání bez persistentního stream key, původní `videoId` zanikne. Přímo ověřeno: odkaz na YouTube Live zapsaný ve skriptu `kamery.humlnet.cz/js/engine.js` (`FE3SBKu2bnE`) již vracel `Not Found`, zatímco na kanálu provozovatele `@HDinternetsro/streams` běželo v tentýž okamžik **12+ aktivních živých streamů**, včetně horských kamer v Krkonoších:
+* **Protocol and playback:** Adaptive video stream inside the official **YouTube IFrame Player API** (`https://www.youtube.com/embed/{videoId}` or `https://www.youtube-nocookie.com/embed/{videoId}`). Direct verification of a live Krkonoše camera (`https://www.youtube.com/embed/AH2DgVvfIwY`) returns `HTTP/2 200`, `cross-origin-resource-policy: cross-origin`, and does not block `<iframe>` embedding.
+* **Keyless playback and URL stability:**
+  * Playback in an `<iframe>` **requires no API key or login**.
+  * **Key risk — `videoId` rotation:** If the camera operator restarts the broadcast without a persistent stream key, the original `videoId` becomes invalid. Directly verified: the YouTube Live link hardcoded in `kamery.humlnet.cz/js/engine.js` (`FE3SBKu2bnE`) already returned `Not Found`, while the operator's channel `@HDinternetsro/streams` had **12+ active live streams** running at the exact same time, including mountain cameras in Krkonoše:
     * `AH2DgVvfIwY` — Pec pod Sněžkou, Krkonoše (hotel Horizont)
-    * `NtdJf7DVXZQ` — Černý Důl – JZ směr (4K)
+    * `NtdJf7DVXZQ` — Černý Důl – SW direction (4K)
     * `vsXevNpyb5c` — Černá hora – LD Hofmanky Express
     * `z5fMW3ny1Yc` — Ski areál Arrakis, Žacléř – Prkenný Důl
     * `x40rfRAEXBg` — Žacléř – Rýchorské náměstí
-  * Pro kanály vysílající **právě jeden** live stream existuje stabilní URL bez `videoId`: `https://www.youtube.com/embed/live_stream?channel={CHANNEL_ID}`. Pro multikanálové provozovatele (jako `@HDinternetsro` nebo `SlowTV`) je pro automatickou obnovu `videoId` potřeba buď občasná kurátorská aktualizace, nebo **YouTube Data API v3** na straně lehkého backendu.
-* **CORS a prohlížeč:** Přehrávání v `<iframe>` funguje **čistě z klienta bez proxy**. Autoplay v prohlížečích vyžaduje start v režimu `mute=1` (což pro Mountain Panorama sedí, protože ambientní hudba běží zvlášť). Cross-origin `<iframe>` ale **znemožňuje analýzu pixelů přes `<canvas>`** (viz dopad na #8).
-* **Podmínky použití (ToS):** [YouTube Terms of Service](https://www.youtube.com/t/terms) výslovně povolují vkládání veřejných videí na weby třetích stran pomocí oficiálního **Embeddable Playeru**, pokud:
-  * neměníte ani neskrýváte prvky přehrávače (logo YouTube, odkazy na YouTube),
-  * neextrahujete surový video stream (`googlevideo.com` / `yt-dlp`) do vlastního `<video>` přehrávače,
-  * neprodáváte přístup k přehrávači za paywallem,
-  * vlastník videa nezakázal vkládání (`embeddable: false`).
-* **Pokrytí a spolehlivost:** Řádově **20–50 živých horských streamů** napříč ČR (nejsilnější zastoupení v Krkonoších díky lokálním ISP a české technologii **CamStreamer** pro kamery Axis; další lokality v Šumavě, Beskydech, Jeseníkách, Krušných a Orlických horách přes skiareály, obce a hotely). Velmi vysoká technická spolehlivost distribuce (Google CDN), ale nutno počítat s občasným výpadkem jednotlivých kamer nebo rotací `videoId`.
+  * For channels broadcasting **exactly one** live stream, a stable URL without a `videoId` exists: `https://www.youtube.com/embed/live_stream?channel={CHANNEL_ID}`. For multi-stream operators (such as `@HDinternetsro` or `SlowTV`), automatic `videoId` refresh requires either periodic manual curation or **YouTube Data API v3** on a lightweight backend.
+* **CORS and browser behavior:** `<iframe>` playback works **purely client-side without a proxy**. Browser autoplay requires starting muted (`mute=1`), which fits Mountain Panorama well since ambient audio runs separately. However, a cross-origin `<iframe>` **prevents pixel analysis via `<canvas>`** (see impact on #8).
+* **Terms of Service (ToS):** The [YouTube Terms of Service](https://www.youtube.com/t/terms) explicitly allow embedding public videos on third-party websites using the official **Embeddable Player**, provided you:
+  * do not modify or hide player elements (YouTube logo, links to YouTube),
+  * do not extract the raw video stream (`googlevideo.com` / `yt-dlp`) into a custom `<video>` player,
+  * do not sell access to the player behind a paywall,
+  * respect the owner's embedding setting (`embeddable: false`).
+* **Coverage and reliability:** Roughly **20–50 live mountain streams** across the Czech Republic (strongest coverage in Krkonoše thanks to local ISPs and the Czech **CamStreamer** technology for Axis cameras; additional locations in Šumava, Beskydy, Jeseníky, Krušné hory, and Orlické hory via ski resorts, municipalities, and hotels). Very high technical distribution reliability (Google CDN), though occasional individual camera outages or `videoId` rotations must be expected.
 
 ---
 
-### 2. HolidayInfo / Sitour a Feratel (síť ČT Sport Panorama)
+### 2. HolidayInfo / Sitour and Feratel (ČT Sport Panorama network)
 
-* **Zásadní technické zjištění (ověřeno přímo na stránkách):** Na rozdíl od rozšířeného předpokladu nejde o kontinuální živý HLS (`.m3u8`) stream. Jak přímo na `holidayinfo.cz/cs/camera/2116` (Černá hora), tak na webech středisek (`skiresort.cz/webkamery/`, `dolnimorava.cz/webkamery`, `lipno.info/webkamery-na-lipne.html`) i na `feratel.com/en/webcams/czech-republic.html` jsou distribuovány **periodicky nahrané HD panoramatické klipy `.mp4` (H.264, 1920×1080 nebo 1280×720) a `.webm`**, obnovované každých ~5–15 minut.
-  * Obě platformy sdílejí stejnou síť a identická `camid` (Sitour je českým partnerem Feratelu): např. `2116` = Černá hora, `2113` = Špindlerův Mlýn – Medvědín, `2163` = Dolní Morava – Sky Bridge 721.
-  * Na HolidayInfo je u kamer přímo příznak `"_has_tvbroadcast": 1` — jde o totožný obraz, který vysílá *ČT Sport Panorama*.
-* **Auth, stabilita URL a CORS (ověřeno přes `curl -sI -H "Origin: https://example.com"`):**
-  * `https://exports.holidayinfo.cz/loc_cams_expvideo_lastvideofile.php?dc=<partner_dc>&camid=2116&size=full&ext=mp4`: vrací `HTTP/1.1 200 OK`, `Content-Type: video/mp4`, **`Access-Control-Allow-Origin: *`**. Vyžaduje však partnerský exportní klíč (`dc=` nebo `account=user:pass`), který patří konkrétnímu platícímu skiareálu.
-  * `https://holidayinfo.cz/cs/camframe/2116`: vrací `HTTP/1.1 200 OK`, neobsahuje `X-Frame-Options` ani `CSP frame-ancestors` (technicky lze vložit do `<iframe>`), přehrávač uvnitř používá `Plyr` (`<video>`).
-  * `https://stsfc001.feratel.com/streams/latest/1/2116.mp4?dcsdesign=WTP_feratel.com`: vrací `HTTP/1.1 200`, `Content-Type: video/mp4`, `Content-Length: 40575847` (~40 MB), **bez hlavičky `Access-Control-Allow-Origin`** (přehraje se v `<video>`, ale nelze číst pixely přes `<canvas>` bez proxy).
-* **Podmínky použití (ToS):** Obě sítě ([Sitour / HolidayInfo](https://www.sitour.cz/), [Feratel](https://www.feratel.com/)) jsou **komerční B2B služby** financované skiareály a partnery. Partnerské exporty podléhají licenční smlouvě; přebírání cizích `dc=` tokenů, scraping `holidayinfo.cz` nebo hotlinking `stsfc001.feratel.com` bez souhlasu provozovatele porušuje autorská práva a podmínky užití.
-* **Pokrytí a spolehlivost:** Kvalitativně i pokrytím **nejlepší česká horská síť** (~50–80+ video kamer napříč všemi českými pohořími, v zimní sezóně >99% dostupnost), ale **pro veřejnou aplikaci 3. strany použitelná pouze po uzavření oficiální partnerské/licenční dohody se Sitourem**.
+* **Key technical finding (verified directly on the sites):** Contrary to common assumption, this is not a continuous live HLS (`.m3u8`) stream. Directly on `holidayinfo.cz/cs/camera/2116` (Černá hora), on resort websites (`skiresort.cz/webkamery/`, `dolnimorava.cz/webkamery`, `lipno.info/webkamery-na-lipne.html`), and on `feratel.com/en/webcams/czech-republic.html`, the distributed media consists of **periodically recorded HD panoramic `.mp4` (H.264, 1920×1080 or 1280×720) and `.webm` clips**, refreshed every ~5–15 minutes.
+  * Both platforms share the same network and identical `camid` values (Sitour is Feratel's Czech partner): e.g., `2116` = Černá hora, `2113` = Špindlerův Mlýn – Medvědín, `2163` = Dolní Morava – Sky Bridge 721.
+  * On HolidayInfo, cameras even carry the flag `"_has_tvbroadcast": 1` — this is the exact same feed broadcast on *ČT Sport Panorama*.
+* **Auth, URL stability, and CORS (verified via `curl -sI -H "Origin: https://example.com"`):**
+  * `https://exports.holidayinfo.cz/loc_cams_expvideo_lastvideofile.php?dc=<partner_dc>&camid=2116&size=full&ext=mp4`: returns `HTTP/1.1 200 OK`, `Content-Type: video/mp4`, **`Access-Control-Allow-Origin: *`**. However, it requires a partner export key (`dc=` or `account=user:pass`) belonging to a specific paying ski resort.
+  * `https://holidayinfo.cz/cs/camframe/2116`: returns `HTTP/1.1 200 OK`, includes no `X-Frame-Options` or `CSP frame-ancestors` (technically embeddable in an `<iframe>`); the inner player uses `Plyr` (`<video>`).
+  * `https://stsfc001.feratel.com/streams/latest/1/2116.mp4?dcsdesign=WTP_feratel.com`: returns `HTTP/1.1 200`, `Content-Type: video/mp4`, `Content-Length: 40575847` (~40 MB), **without an `Access-Control-Allow-Origin` header** (plays in `<video>`, but pixels cannot be read via `<canvas>` without a proxy).
+* **Terms of Service (ToS):** Both networks ([Sitour / HolidayInfo](https://www.sitour.cz/), [Feratel](https://www.feratel.com/)) are **commercial B2B services** funded by ski resorts and partners. Partner exports are governed by licensing agreements; reusing third-party `dc=` tokens, scraping `holidayinfo.cz`, or hotlinking `stsfc001.feratel.com` without operator permission violates copyright and terms of use.
+* **Coverage and reliability:** By quality and coverage, the **best Czech mountain camera network** (~50–80+ video cameras across all Czech mountain ranges, >99% winter-season availability), but **usable in a public third-party application only after signing an official partnership/licensing agreement with Sitour**.
 
 ---
 
 ### 3. Windy Webcams API v3
 
-* **Protokol a přehrávání:** Oficiální REST JSON API (`https://api.windy.com/webcams/api/v3/webcams?include=player,...`). Objekt `player` vrací URL pro vložení do `<iframe>` (`player.live` pro živé kamery, `player.day` / `month` / `year` / `lifetime` pro časosběry).
-* **Auth a stabilita URL:**
-  * Vyžaduje API klíč v hlavičce `x-windy-api-key` (ověřeno: bez klíče vrací `HTTP/2 403`).
-  * URL médií/náhledů jsou chráněny **expirujícími tokeny** — na Free tieru platí **10–15 minut**, na Professional tieru **24 hodin**. URL nelze staticky uložit; aplikace je musí pravidelně obnovovat.
-* **CORS a proxy:** Přímý požadavek `curl -sI -H "Origin: https://example.com" https://api.windy.com/webcams/api/v3/webcams` **nevrací `Access-Control-Allow-Origin`**. Navíc nelze API klíč bezpečně vložit do klientského JS. **Vyžaduje tedy lehký backend/proxy** pro dotazování metadat a obnovu tokenů; samotný přehrávač `player.*` se pak vykreslí v `<iframe>`.
-* **Podmínky použití (ToS):** Oficiálně určeno pro weby třetích stran ([Windy Webcams API Docs](https://api.windy.com/webcams/docs)). Free tier vyžaduje viditelnou atribuci (*„Webcams provided by Windy.com“*) s odkazem zpět na Windy, má omezené stránkování a reklamy v přehrávači. Placený Professional tier reklamy odstraňuje a prodlužuje platnost tokenů.
-* **Pokrytí a spolehlivost:** Stovky webkamer v ČR (včetně horských oblastí), vysoká stabilita API, ale **většina kamer v databázi Windy jsou jen časosběry/statické snímky** — skutečný `player.live` má jen menší část.
+* **Protocol and playback:** Official REST JSON API (`https://api.windy.com/webcams/api/v3/webcams?include=player,...`). The `player` object returns `<iframe>` embed URLs (`player.live` for live cameras, `player.day` / `month` / `year` / `lifetime` for timelapses).
+* **Auth and URL stability:**
+  * Requires an API key in the `x-windy-api-key` header (verified: returns `HTTP/2 403` without a key).
+  * Media/preview URLs are protected by **expiring tokens** — valid for **10–15 minutes** on the Free tier and **24 hours** on the Professional tier. URLs cannot be stored statically; the application must refresh them periodically.
+* **CORS and proxy:** A direct request `curl -sI -H "Origin: https://example.com" https://api.windy.com/webcams/api/v3/webcams` **does not return `Access-Control-Allow-Origin`**. In addition, the API key cannot be safely embedded in client-side JS. **It therefore requires a lightweight backend/proxy** for querying metadata and refreshing tokens; the `player.*` itself then renders in an `<iframe>`.
+* **Terms of Service (ToS):** Officially designed for third-party websites ([Windy Webcams API Docs](https://api.windy.com/webcams/docs)). The Free tier requires visible attribution (*"Webcams provided by Windy.com"*) with a backlink to Windy, has pagination limits, and displays ads in the player. The paid Professional tier removes ads and extends token validity.
+* **Coverage and reliability:** Hundreds of webcams in the Czech Republic (including mountain areas), high API stability, but **most cameras in Windy's database are timelapses/static snapshots** — only a smaller subset offers a true `player.live`.
 
 ---
 
 ### 4. IPCamLive
 
-* **Protokol a přehrávání:** Cloudová služba, která převádí RTSP/RTMP z IP kamer na **HLS (`.m3u8`) a WebRTC** uvnitř embedovatelného HTML přehrávače (`https://g0.ipcamlive.com/player/player.php?alias=...`). Ověřeno na kameře z Lipna (`alias=5afd345fa07a3` nalezeném na `lipno.info/webkamery-na-lipne.html`): vrací `HTTP/2 200`, bez `X-Frame-Options` / `CSP frame-ancestors`. Uvnitř HTML stránky generuje pro každou relaci dynamický `token`, `streamid` a adresu serveru (`s110.ipcamlive.com`).
-* **Auth a stabilita URL:** Parametr `alias` pro `<iframe>` je statický; přímá `.m3u8` URL je vázaná na session token a rotuje, takže scraping `.m3u8` není spolehlivý.
-* **CORS a prohlížeč:** `<iframe>` funguje přímo z klienta, **pokud majitel kamery nezapne funkci Domain Lock** ([IPCamLive](https://www.ipcamlive.com/)).
-* **Podmínky použití (ToS) a pokrytí:** Komerční SaaS bez veřejného katalogu českých hor. Používají ho jednotlivé skiareály a hotely (~5–15 dohledatelných horských kamer); bez domluvy s majitelem hrozí zapnutí Domain Locku.
+* **Protocol and playback:** A cloud service that converts RTSP/RTMP from IP cameras into **HLS (`.m3u8`) and WebRTC** inside an embeddable HTML player (`https://g0.ipcamlive.com/player/player.php?alias=...`). Verified on a Lipno camera (`alias=5afd345fa07a3` found on `lipno.info/webkamery-na-lipne.html`): returns `HTTP/2 200`, with no `X-Frame-Options` / `CSP frame-ancestors`. Inside the HTML page, it generates a dynamic per-session `token`, `streamid`, and server address (`s110.ipcamlive.com`).
+* **Auth and URL stability:** The `alias` parameter for the `<iframe>` is static; the direct `.m3u8` URL is tied to a rotating session token, so scraping `.m3u8` is unreliable.
+* **CORS and browser behavior:** The `<iframe>` works directly from the client **unless the camera owner enables the Domain Lock feature** ([IPCamLive](https://www.ipcamlive.com/)).
+* **Terms of Service (ToS) and coverage:** Commercial SaaS without a public catalog of Czech mountains. Used by individual ski resorts and hotels (~5–15 discoverable mountain cameras); without an agreement with the owner, there is a risk of Domain Lock being enabled.
 
 ---
 
-### 5. Ověřené portály bez skutečného živého videa (pouze statické JPEG / časosběry)
+### 5. Verified Portals Without True Live Video (Static JPEG / Timelapses Only)
 
-Tyto portály se v českých horách často zmiňují, ale při přímé inspekci bylo ověřeno, že **neposkytují živé video streamy**:
+These portals are frequently mentioned for Czech mountains, but direct inspection confirmed they **do not provide live video streams**:
 
-* **ČHMÚ** (`chmi.cz` — meteorologické webkamery): Statické JPEG snímky obnovované po 10 minutách (otevřená data, vhodné případně jen jako fallback/náhled, ne jako video).
-* **Humlnet** (`kamery.humlnet.cz`, *HD internet s.r.o.*): Primárně statické JPEG snímky s refresh intervalem 60 s + časosběrné sekvence z Krkonoš. Jejich skutečné živé streamy běží na **YouTube (`@HDinternetsro`)**.
-* **Šumava.eu** (`webcam.sumava.eu`): Primárně statické JPEG snímky (`camdata.sumava.eu/.../last.jpg`) + denní časosběr („Přehrát den“).
-* **Horská služba ČR** (`horskasluzba.cz/cz/webkamery/...`): Agregátor s lokálně cachovanými JPEG náhledy odkazující na kamery třetích stran (hlavně HolidayInfo/Humlnet).
-* **Webkamery.live** (`webkamery.live`): Agregátor převážně statických JPEG snímků (např. Radhošť `streaming.hvfree.net/radhostkaple.jpg`) a cizích embedů.
-* **Panomax** (`panomax.com`): 360° dlaždicované JPEG snímky (10 min interval), nikoliv video; v ČR navíc téměř nezastoupeno (dominantně Alpy).
-
----
-
-## Doporučení pro architekturu v1 (#6) a přepínání streamů (#8)
-
-1. **Čistě klientská v1 (bez backendu):**
-   * Postavit na **kurátorovaném katalogu YouTube Live streamů z českých hor** přehrávaných přes **YouTube IFrame Player API** (`youtube-nocookie.com/embed/...` nebo `YT.Player` s `mute: 1`, `autoplay: 1`).
-   * Preferovat kanály podporující `embed/live_stream?channel={CHANNEL_ID}` tam, kde kanál vysílá 1 kameru, a u multikanálových zdrojů (`@HDinternetsro`) mít záložní seznam + detekci chyby přehrávače (`onError` / timeout) pro automatické přeskočení na další kameru (#8).
-   * Protože z YouTube `<iframe>` nelze číst pixely, implementovat noční režim / přeskakování tmavých kamer (#8) deterministicky pomocí **astronomického výpočtu úhlu slunce (východ/západ + občanský soumrak)** podle GPS souřadnic kamery.
-2. **Pokud v1 zvolí lehký backend/proxy (Cloudflare Worker / serverless funkce):**
-   * Odemkne **automatickou obnovu aktivních `videoId` přes YouTube Data API v3** (eliminuje ruční údržbu rotujících streamů).
-   * Odemkne **Windy Webcams API v3** jako doplňkový legální zdroj (zejména pro pokrytí pohoří s menším počtem YouTube Live kamer, byť převážně formou časosběrů).
-   * V budoucnu umožní bezpečně uložit partnerský exportní klíč **HolidayInfo/Sitour**, pokud by projekt získal oficiální licenci.
+* **ČHMÚ** (`chmi.cz` — meteorological webcams): Static JPEG snapshots refreshed every 10 minutes (open data; potentially useful only as a fallback/preview, not as video).
+* **Humlnet** (`kamery.humlnet.cz`, *HD internet s.r.o.*): Primarily static JPEG snapshots with a 60 s refresh interval + timelapse sequences from Krkonoše. Their actual live streams run on **YouTube (`@HDinternetsro`)**.
+* **Šumava.eu** (`webcam.sumava.eu`): Primarily static JPEG snapshots (`camdata.sumava.eu/.../last.jpg`) + daily timelapse ("Přehrát den").
+* **Horská služba ČR** (`horskasluzba.cz/cz/webkamery/...`): Aggregator with locally cached JPEG previews linking out to third-party cameras (mainly HolidayInfo/Humlnet).
+* **Webkamery.live** (`webkamery.live`): Aggregator of mostly static JPEG snapshots (e.g., Radhošť `streaming.hvfree.net/radhostkaple.jpg`) and third-party embeds.
+* **Panomax** (`panomax.com`): 360° tiled JPEG snapshots (10 min interval), not video; also barely represented in the Czech Republic (predominantly the Alps).
 
 ---
 
-## Primární zdroje
+## Recommendations for v1 Architecture (#6) and Stream Switching (#8)
 
-1. **HolidayInfo / Sitour** — inspekce kamery Černá hora (`https://holidayinfo.cz/cs/camera/2116`), embed frame (`https://holidayinfo.cz/cs/camframe/2116`), partnerské exporty na `https://www.skiresort.cz/webkamery/`, `https://www.dolnimorava.cz/webkamery`, `https://www.lipno.info/webkamery-na-lipne.html`, web provozovatele `https://www.sitour.cz/`.
-2. **Feratel** — český katalog webkamer `https://www.feratel.com/en/webcams/czech-republic.html` a přímý stream `https://stsfc001.feratel.com/streams/latest/1/2116.mp4?dcsdesign=WTP_feratel.com`.
-3. **YouTube** — aktivní živé vysílání krkonošských kamer `https://www.youtube.com/@HDinternetsro/streams`, embed endpoint `https://www.youtube.com/embed/AH2DgVvfIwY`, [YouTube Terms of Service](https://www.youtube.com/t/terms), [YouTube IFrame Player API Reference](https://developers.google.com/youtube/iframe_api_reference).
-4. **Windy Webcams API v3** — [Windy Webcams API Documentation](https://api.windy.com/webcams/docs) a přímý HTTP test `https://api.windy.com/webcams/api/v3/webcams`.
-5. **IPCamLive** — živý embed z Lipna `https://g0.ipcamlive.com/player/player.php?alias=5afd345fa07a3` (vložený na `https://www.lipno.info/webkamery-na-lipne.html`), oficiální web `https://www.ipcamlive.com/`.
-6. **Snapshot portály (ověřeno přímo)** — `https://kamery.humlnet.cz/` (+ `/js/engine.js`), `https://webcam.sumava.eu/`, `https://www.horskasluzba.cz/cz/webkamery/krkonose`, `https://www.webkamery.live/online/webkamery-na-radhosti/`.
+1. **Purely client-side v1 (no backend):**
+   * Build on a **curated catalog of Czech mountain YouTube Live streams** played via the **YouTube IFrame Player API** (`youtube-nocookie.com/embed/...` or `YT.Player` with `mute: 1`, `autoplay: 1`).
+   * Prefer channels supporting `embed/live_stream?channel={CHANNEL_ID}` where a channel broadcasts a single camera, and for multi-stream sources (`@HDinternetsro`) maintain a fallback list + player error detection (`onError` / timeout) to automatically skip to the next camera (#8).
+   * Because pixels cannot be read from a YouTube `<iframe>`, implement night mode / dark-camera skipping (#8) deterministically using **astronomical solar angle calculations (sunrise/sunset + civil twilight)** from the camera's GPS coordinates.
+2. **If v1 adopts a lightweight backend/proxy (Cloudflare Worker / serverless function):**
+   * Unlocks **automatic refresh of active `videoId`s via YouTube Data API v3** (eliminating manual maintenance of rotating streams).
+   * Unlocks **Windy Webcams API v3** as a supplemental legal source (especially for mountain ranges with fewer YouTube Live cameras, albeit mostly via timelapses).
+   * Allows securely storing a **HolidayInfo/Sitour** partner export key in the future should the project obtain an official license.
+
+---
+
+## Primary Sources
+
+1. **HolidayInfo / Sitour** — inspection of the Černá hora camera (`https://holidayinfo.cz/cs/camera/2116`), embed frame (`https://holidayinfo.cz/cs/camframe/2116`), partner exports on `https://www.skiresort.cz/webkamery/`, `https://www.dolnimorava.cz/webkamery`, `https://www.lipno.info/webkamery-na-lipne.html`, operator website `https://www.sitour.cz/`.
+2. **Feratel** — Czech webcam catalog `https://www.feratel.com/en/webcams/czech-republic.html` and direct stream `https://stsfc001.feratel.com/streams/latest/1/2116.mp4?dcsdesign=WTP_feratel.com`.
+3. **YouTube** — active Krkonoše camera livestreams `https://www.youtube.com/@HDinternetsro/streams`, embed endpoint `https://www.youtube.com/embed/AH2DgVvfIwY`, [YouTube Terms of Service](https://www.youtube.com/t/terms), [YouTube IFrame Player API Reference](https://developers.google.com/youtube/iframe_api_reference).
+4. **Windy Webcams API v3** — [Windy Webcams API Documentation](https://api.windy.com/webcams/docs) and direct HTTP test `https://api.windy.com/webcams/api/v3/webcams`.
+5. **IPCamLive** — live embed from Lipno `https://g0.ipcamlive.com/player/player.php?alias=5afd345fa07a3` (embedded on `https://www.lipno.info/webkamery-na-lipne.html`), official website `https://www.ipcamlive.com/`.
+6. **Snapshot portals (directly verified)** — `https://kamery.humlnet.cz/` (+ `/js/engine.js`), `https://webcam.sumava.eu/`, `https://www.horskasluzba.cz/cz/webkamery/krkonose`, `https://www.webkamery.live/online/webkamery-na-radhosti/`.
