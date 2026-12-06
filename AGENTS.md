@@ -16,3 +16,17 @@ Offline-first TypeScript mountain webcam & ambient audio viewer (ČT Sport Panor
 - [GLOSSARY.md](./GLOSSARY.md) — domain vocabulary (`Webcam`, `Frame`, `Bright/Dark Frame`, `Overlay`).
 - `src/contracts.ts` — shared dependency seams and types.
 - `tests/smoke.test.ts` — deterministic fixture-backed unit tests.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues (`jirigrill/mountain-panorama`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
