@@ -1,0 +1,32 @@
+[
+  {
+    "id": "snezka-peak",
+    "name": "Sněžka",
+    "region": "Krkonoše, CZ",
+    "elevationMeters": 1603,
+    "imageUrl": "https://example.invalid/webcams/snezka.jpg",
+    "sourceUrl": "https://example.invalid/pages/snezka",
+    "lat": 50.736,
+    "lon": 15.7398
+  },
+  {
+    "id": "lysa-hora",
+    "name": "Lysá hora",
+    "region": "Beskydy, CZ",
+    "elevationMeters": 1323,
+    "imageUrl": "https://example.invalid/webcams/lysa-hora.jpg",
+    "sourceUrl": "https://example.invalid/pages/lysa-hora",
+    "lat": 49.5461,
+    "lon": 18.4472
+  },
+  {
+    "id": "matterhorn-zermatt",
+    "name": "Matterhorn",
+    "region": "Valais, CH",
+    "elevationMeters": 3883,
+    "imageUrl": "https://example.invalid/webcams/matterhorn.jpg",
+    "sourceUrl": "https://example.invalid/pages/matterhorn",
+    "lat": 45.9766,
+    "lon": 7.6585
+  }
+]
