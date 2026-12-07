@@ -1,6 +1,15 @@
 # Mountain Panorama
 
-ČT Sport *Panorama*-style web application streaming Czech & global mountain webcams with royalty-free ambient music.
+ČT Sport *Panorama*-style web application streaming Czech mountain live views with royalty-free ambient music.
 
-- **Role:** First customer target repository for `~/Developer/software-factory`
-- **Status:** Initialized; awaiting Module 0 (contract-first v0 skeleton).
+## Development
+
+```sh
+pnpm install
+pnpm dev       # Vite dev server
+pnpm verify    # typecheck + lint + zero-network unit tests
+pnpm build     # production build in dist/
+pnpm preview   # serve the production build
+```
+
+The SPA boots directly into the first `Spot` from the static 14-Spot Czech mountain HLS `Catalog`, rendering a minimal Czech lower-third `Overlay` over muted, chromeless fullscreen playback. No configuration or interaction is required.
