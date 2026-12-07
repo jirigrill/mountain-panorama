@@ -1,12 +1,4 @@
 export * from "./contracts.js";
-export { JpegJsDecoder } from "./image/jpeg-decoder.js";
-export { classifyFrame } from "./image/frame-classifier.js";
-export type { FrameClassifierOptions } from "./image/frame-classifier.js";
-export { checkWebcamLiveness } from "./webcam/liveness.js";
-export type { LivenessOptions } from "./webcam/liveness.js";
-export { WebcamCycler } from "./webcam/cycler.js";
-export { JsonWebcamCatalogStore } from "./webcam/catalog.js";
-export { PlaylistRotator } from "./audio/playlist.js";
-export type { PlaylistRotatorOptions } from "./audio/playlist.js";
-export { PlayerController } from "./player/controller.js";
-export type { PlayerControllerDeps } from "./player/controller.js";
+export { CATALOG } from "./catalog.js";
+export { ViewerController } from "./viewer/viewer.js";
+export type { ViewerControllerDeps } from "./viewer/viewer.js";

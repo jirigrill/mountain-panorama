@@ -1,100 +1,113 @@
 // Public domain types and injected seams for Mountain Panorama.
 // All domain logic operates over these interfaces so tests run 100% offline and deterministically.
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+/** Injected HTTP seam. Defaults to the global `fetch` in composition code. */
+export type FetchFn = typeof fetch;
 
-export interface Clock {
-  /** Current timestamp in epoch milliseconds. */
-  now(): number;
+/** Deterministic float source in [0, 1). Defaults to `Math.random` in composition code. */
+export type Rng = () => number;
+
+/** Czech mountain ranges covered by the v1 Catalog, in tour order. */
+export type Region = "Krkonoše" | "Krušné hory" | "Jeseníky" | "Beskydy";
+
+/**
+ * Feed-type attribute on a VideoFeed. Retained explicitly so future non-live
+ * feed types can be added without redesigning the model; v1 is live-only.
+ */
+export type FeedType = "live";
+
+/** A continuous live video stream attached 1:1 to a Spot. */
+export interface VideoFeed {
+  readonly type: FeedType;
+  readonly url: string;
 }
 
-export interface Rng {
-  /** Deterministic float in [0, 1). */
-  next(): number;
+/** A geographic place of interest with location metadata and a single VideoFeed. */
+export interface Spot {
+  readonly id: string;
+  readonly name: string;
+  readonly region: Region;
+  readonly elevationMeters: number;
+  readonly operator?: string;
+  readonly feed: VideoFeed;
+  readonly weatherStationId: string;
+  readonly snowStationId: string;
 }
 
-export interface DecodedImage {
-  width: number;
-  height: number;
-  /** RGBA byte buffer, length === width * height * 4. */
-  data: Uint8Array;
+/** The curated, region-ordered collection of Spots the viewer cycles through. */
+export interface Catalog {
+  readonly spots: readonly Spot[];
 }
 
-export interface ImageDecoder {
-  decode(bytes: Uint8Array): DecodedImage;
+/** Whether a Spot's VideoFeed is currently playable or not. */
+export type StreamHealth = "live" | "unavailable";
+
+/** Current weather and snow readings fetched on demand for a Spot. */
+export interface Conditions {
+  readonly temperatureC?: number;
+  readonly snowDepthCm?: number;
+  readonly windSpeedMs?: number;
+  readonly weatherCondition?: string;
+  readonly fetchedAtMs: number;
 }
 
-export interface WebcamEntry {
-  id: string;
-  name: string;
-  region: string;
-  elevationMeters: number;
-  imageUrl: string;
-  sourceUrl: string;
-  lat: number;
-  lon: number;
+/**
+ * Non-intrusive metadata displayed over the live video. Optional fields are
+ * omitted completely when unavailable (never rendered as placeholders).
+ */
+export interface Overlay {
+  readonly name: string;
+  readonly region: Region;
+  readonly feedType: FeedType;
+  readonly elevationMeters?: number;
+  readonly operator?: string;
+  readonly conditions?: Conditions;
 }
 
-export interface WeatherReading {
-  tempC: number;
-  fetchedAtMs: number;
+/** Plain snapshot emitted by the viewer controller for the thin DOM layer. */
+export interface ViewerState {
+  readonly spot: Spot | null;
+  readonly overlay: Overlay | null;
+  readonly streamHealth: StreamHealth;
 }
 
-export interface WebcamCatalogStore {
-  load(): Promise<WebcamEntry[]>;
-  save(entries: WebcamEntry[]): Promise<void>;
+export interface VideoSlotCallbacks {
+  /** The feed confirmed playback and is now visible. */
+  onLive(): void;
+  /** The feed failed fatally and cannot be shown. */
+  onError(error: Error): void;
+  /** Playback stalled or froze mid-dwell. */
+  onStall(): void;
+  /** Playback resumed after a stall. */
+  onRecovered(): void;
 }
 
-export interface WebcamSource {
-  listFeeds(): Promise<WebcamEntry[]>;
-  fetchFrame(feed: WebcamEntry): Promise<Uint8Array>;
+/** One fullscreen HLS playback surface. */
+export interface VideoSlot {
+  load(feed: VideoFeed, callbacks: VideoSlotCallbacks): void;
+  destroy(): void;
 }
 
-export type FrameStatus = "bright" | "dark" | "corrupt";
-
-export interface FrameClassification {
-  status: FrameStatus;
-  meanLuminance: number | null;
+/** Creates VideoSlots; composition code supplies the hls.js adapter. */
+export interface VideoSlotFactory {
+  create(): VideoSlot;
 }
 
-export type LivenessReason =
-  | "ok"
-  | "http_error"
-  | "invalid_content_type"
-  | "timeout"
-  | "too_many_redirects"
-  | "network_error";
-
-export interface LivenessResult {
-  alive: boolean;
-  reason: LivenessReason;
-  statusCode: number | null;
+/** A single self-hosted audio piece in the Soundtrack. */
+export interface Track {
+  readonly id: string;
+  readonly title: string;
+  readonly url: string;
 }
 
-export interface AudioTrack {
-  id: string;
-  title: string;
-  durationSec: number;
-}
+export type PlaybackResult = "playing" | "blocked";
 
-export interface AudioSink {
-  play(track: AudioTrack): void;
-  pause(): void;
-  currentTrack(): AudioTrack | null;
-  isPlaying(): boolean;
-}
-
-export interface PlayerOverlay {
-  name: string;
-  region: string;
-  elevationMeters: number;
-  tempC: number | null;
-}
-
-export interface PlayerState {
-  activeWebcam: WebcamEntry | null;
-  overlay: PlayerOverlay | null;
-  fallbackMessage: string | null;
-  currentTrack: AudioTrack | null;
-  audioPlaying: boolean;
+/** Injected Soundtrack seam; the audio controller supplies the concrete player. */
+export interface SoundtrackPlayer {
+  preload(track: Track): Promise<void>;
+  play(track: Track, crossfadeMs: number): Promise<PlaybackResult>;
+  unlock(): Promise<void>;
+  onEnded(listener: () => void): void;
+  onError(listener: (error: Error) => void): void;
+  destroy(): void;
 }
