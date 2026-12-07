@@ -48,6 +48,25 @@ function createFakeFactory(): { factory: VideoSlotFactory; slots: FakeVideoSlot[
   };
 }
 
+// Independent source of truth for the deterministic region-grouped tour order.
+// Deliberately not derived from CATALOG.spots so a Catalog reorder fails this test.
+const EXPECTED_TOUR_IDS = [
+  "lysa-hora-rokytnice",
+  "dvoracky-panorama",
+  "cerny-dul-lanovka",
+  "paseky-nad-jizerou-lanovka",
+  "vysoke-nad-jizerou-sachty",
+  "klinovec-ptz-jachymovska",
+  "klinovec-premostena",
+  "bozi-dar-novako",
+  "sport-areal-kliny",
+  "praded-vysilac",
+  "cervenohorske-sedlo-modra",
+  "ramzova-horni-sjezdovka",
+  "skipark-filipovice-horni-stanice",
+  "skiareal-karolinka-ptz",
+] as const;
+
 const startedViewers: ViewerController[] = [];
 
 afterEach(() => {
@@ -154,13 +173,16 @@ describe("ViewerController", () => {
 });
 
 describe("ViewerController cycling", () => {
+  it("uses a fixed 20 s dwell, a 6–8 s preload lead, and a 900 ms crossfade", () => {
+    expect(DWELL_MS).toBe(20_000);
+    expect(PRELOAD_LEAD_MS).toBeGreaterThanOrEqual(6_000);
+    expect(PRELOAD_LEAD_MS).toBeLessThanOrEqual(8_000);
+    expect(CROSSFADE_MS).toBe(900);
+  });
+
   it("preloads the next Spot in a hidden standby slot before the dwell expires and switches only after onLive", () => {
     vi.useFakeTimers();
     const { viewer, slots, emitted } = startViewer();
-
-    expect(PRELOAD_LEAD_MS).toBeGreaterThanOrEqual(6000);
-    expect(PRELOAD_LEAD_MS).toBeLessThanOrEqual(8000);
-    expect(CROSSFADE_MS).toBe(900);
 
     confirmLive(slotAt(slots, 0));
     expect(slotAt(slots, 0).activated).toBe(true);
@@ -216,17 +238,87 @@ describe("ViewerController cycling", () => {
     const { viewer, slots } = startViewer();
     const visited = [viewer.getState().spot?.id];
 
-    for (let step = 0; step < CATALOG.spots.length; step += 1) {
+    for (let step = 0; step < EXPECTED_TOUR_IDS.length; step += 1) {
       vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
       confirmLive(slotAt(slots, slots.length - 1));
       vi.advanceTimersByTime(PRELOAD_LEAD_MS);
       visited.push(viewer.getState().spot?.id);
     }
 
-    expect(visited).toEqual([
-      ...CATALOG.spots.map((spot) => spot.id),
-      spotIdAt(0),
-    ]);
+    expect(visited).toEqual([...EXPECTED_TOUR_IDS, EXPECTED_TOUR_IDS[0]]);
+
+    viewer.destroy();
+  });
+
+  it("reschedules the current Spot when the post-expiry standby retry fails instead of latching", () => {
+    vi.useFakeTimers();
+    const { viewer, slots } = startViewer();
+
+    // The first standby fails before the dwell expires; the tour waits for a retry.
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
+    expect(slots).toHaveLength(2);
+    slotAt(slots, 1).callbacks?.onError(new Error("standby failed"));
+    expect(slotAt(slots, 1).destroyed).toBe(true);
+
+    // Dwell expiry starts the retry standby but keeps the current Spot on screen.
+    vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+    expect(slots).toHaveLength(3);
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
+
+    // The retry also fails; a fresh full dwell must be armed for the current Spot.
+    slotAt(slots, 2).callbacks?.onError(new Error("retry failed"));
+    expect(slotAt(slots, 2).destroyed).toBe(true);
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
+
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS - 1);
+    expect(slots).toHaveLength(3);
+    vi.advanceTimersByTime(1);
+    expect(slots).toHaveLength(4);
+
+    // The recovered tour resumes normally after the fresh dwell.
+    confirmLive(slotAt(slots, 3));
+    vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
+
+    viewer.destroy();
+  });
+
+  it("does not commit a standby that stalls after confirming playback", () => {
+    vi.useFakeTimers();
+    const { viewer, slots } = startViewer();
+
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
+    confirmLive(slotAt(slots, 1));
+    slotAt(slots, 1).callbacks?.onStall();
+    expect(slotAt(slots, 1).destroyed).toBe(true);
+
+    // Dwell expiry must not commit the stalled standby; it retries the next Spot.
+    vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
+    expect(slots).toHaveLength(3);
+
+    confirmLive(slotAt(slots, 2));
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
+
+    viewer.destroy();
+  });
+
+  it("ignores duplicate onLive callbacks without re-emitting or re-switching", () => {
+    vi.useFakeTimers();
+    const { viewer, slots, emitted } = startViewer();
+
+    vi.advanceTimersByTime(DWELL_MS);
+    confirmLive(slotAt(slots, 1));
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
+    const emittedCount = emitted.length;
+
+    // A second live signal from the now-active slot and a late one from the
+    // outgoing slot must not cause another transition or state emission.
+    confirmLive(slotAt(slots, 1));
+    confirmLive(slotAt(slots, 0));
+
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
+    expect(emitted).toHaveLength(emittedCount);
 
     viewer.destroy();
   });

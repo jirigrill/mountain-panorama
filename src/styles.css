@@ -38,10 +38,13 @@ body {
   background: #070b14;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* Duration comes from CROSSFADE_MS via the --crossfade-ms property. */
+  transition: opacity var(--crossfade-ms, 900ms) cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 
+/* Must outrank the #stage video base rule so the incoming slot is visible. */
+#stage .video-slot.is-active,
 .video-slot.is-active {
   opacity: 1;
 }
@@ -197,6 +200,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #stage video,
   .overlay-bar,
   .overlay-kicker,
   .overlay-name,

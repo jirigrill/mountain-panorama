@@ -250,12 +250,20 @@ export class ViewerController {
     }
     if (this.standbySlot === slot) {
       this.discardStandby();
+      this.rescheduleAfterDwellExpiry();
     }
   }
 
   private handleStall(slot: VideoSlot): void {
     if (this.activeSlot === slot) {
       this.updateHealth(slot, "unavailable");
+      return;
+    }
+    // A standby that confirmed playback and then stalled must never be
+    // committed as live; discard it and let a fresh onLive re-arm the switch.
+    if (this.standbySlot === slot && this.standbyLive) {
+      this.discardStandby();
+      this.rescheduleAfterDwellExpiry();
     }
   }
 
@@ -271,6 +279,17 @@ export class ViewerController {
     this.standbySpotIndex = null;
     this.standbyLive = false;
     slot?.destroy();
+  }
+
+  /**
+   * A standby lost after the dwell already expired would otherwise leave the
+   * tour with no pending timer. Re-arm a full cycle for the current Spot so the
+   * tour keeps making progress instead of latching on the old feed.
+   */
+  private rescheduleAfterDwellExpiry(): void {
+    if (this.dwellExpired) {
+      this.scheduleCycle();
+    }
   }
 
   private updateHealth(slot: VideoSlot, streamHealth: StreamHealth): void {
