@@ -121,12 +121,26 @@ export interface Track {
 
 export type PlaybackResult = "playing" | "blocked";
 
+/** Observable Soundtrack state consumed by the thin autoplay-hint DOM layer. */
+export interface SoundtrackState {
+  readonly currentTrack: Track | null;
+  readonly status: "idle" | "starting" | "playing" | "blocked" | "retrying" | "stopped";
+  /** True only while browser autoplay is blocked and a gesture can unlock audio. */
+  readonly autoplayBlocked: boolean;
+}
+
 /** Injected Soundtrack seam; the audio controller supplies the concrete player. */
 export interface SoundtrackPlayer {
   preload(track: Track): Promise<void>;
   play(track: Track, crossfadeMs: number): Promise<PlaybackResult>;
-  unlock(): Promise<void>;
+  /**
+   * Must call the underlying media element's `play()` synchronously so it runs
+   * inside the caller's pointer/keyboard gesture.
+   */
+  unlock(): Promise<PlaybackResult>;
   onEnded(listener: () => void): void;
   onError(listener: (error: Error) => void): void;
+  /** Reports the current Track's remaining duration for pre-end crossfades. */
+  onTimeRemaining(listener: (remainingMs: number) => void): void;
   destroy(): void;
 }

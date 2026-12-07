@@ -18,6 +18,12 @@ The SPA boots directly into the first `Spot` from the static 14-Spot Czech mount
 
 Failed or timed-out feeds are skipped invisibly, unavailable `Spot`s cool down exponentially (5 → 15 → 30 minutes), and a calm Czech total-outage screen retries with capped backoff (15 → 30 → 60 seconds) and immediately on the browser `online` event until playback resumes.
 
+## Soundtrack
+
+A continuous ambient `Soundtrack` plays independently of `Spot` switches and video-feed outages. It cycles endlessly through the self-hosted CC BY 4.0 Tracks in `public/audio/` using a non-repeating shuffle bag: every Track plays once before reshuffling, and the first Track of a new cycle never repeats the last Track of the previous cycle. The next Track is preloaded and verified before the current one ends, consecutive Tracks overlap in a ~2.5 s crossfade, and failed Tracks are skipped automatically. If preloading fails for every Track, playback retries with capped backoff (15 → 30 → 60 seconds) and immediately on the browser `online` event.
+
+Playback starts automatically on page load. When the browser blocks audible autoplay, a subtle frosted Czech pill appears at top-center (`Kliknutím povolíte hudbu na pozadí`); the first pointer or keyboard gesture unlocks audio and hides it. Browsers that allow autoplay for the site never show the pill. For unattended monitor/TV use, allow autoplay for the site or launch Chromium with `--autoplay-policy=no-user-gesture-required`. Full Track attribution lives in [CREDITS.md](./CREDITS.md), never on screen.
+
 ## Conditions API
 
 The stateless Cloudflare Worker entry point (`src/worker.ts`) exposes a ČHMÚ Open Data proxy backed by the pure `handleApiRequest` function:
