@@ -5,6 +5,7 @@ import type {
   VideoSlotCallbacks,
   VideoSlotFactory,
 } from "../contracts.js";
+import { CROSSFADE_MS } from "../viewer/viewer.js";
 
 const HLS_MIME_TYPE = "application/vnd.apple.mpegurl";
 
@@ -49,6 +50,8 @@ class HlsVideoSlot implements VideoSlot {
   constructor(host: HTMLElement) {
     this.video = document.createElement("video");
     this.video.className = "video-slot";
+    // Single source of truth for the crossfade duration shared with the CSS.
+    this.video.style.setProperty("--crossfade-ms", `${String(CROSSFADE_MS)}ms`);
     this.video.muted = true;
     this.video.autoplay = true;
     this.video.playsInline = true;
@@ -96,6 +99,10 @@ class HlsVideoSlot implements VideoSlot {
     }
 
     callbacks.onError(new Error("HLS is not supported in this browser"));
+  }
+
+  activate(): void {
+    this.video.classList.add("is-active");
   }
 
   destroy(): void {

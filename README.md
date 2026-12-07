@@ -12,4 +12,4 @@ pnpm build     # production build in dist/
 pnpm preview   # serve the production build
 ```
 
-The SPA boots directly into the first `Spot` from the static 14-Spot Czech mountain HLS `Catalog`, rendering a minimal Czech lower-third `Overlay` over muted, chromeless fullscreen playback. No configuration or interaction is required.
+The SPA boots directly into the first `Spot` from the static 14-Spot Czech mountain HLS `Catalog` and continuously cycles through all of them in region order with a 20-second dwell and ~900 ms crossfades, rendering a minimal Czech lower-third `Overlay` over muted, chromeless fullscreen playback. No configuration or interaction is required.

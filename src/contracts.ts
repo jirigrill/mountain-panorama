@@ -85,6 +85,12 @@ export interface VideoSlotCallbacks {
 /** One fullscreen HLS playback surface. */
 export interface VideoSlot {
   load(feed: VideoFeed, callbacks: VideoSlotCallbacks): void;
+  /**
+   * Reveals a loaded slot with the crossfade transition. Standby slots stay
+   * hidden until the viewer commits the switch; optional so simple doubles
+   * that have no DOM do not need to implement it.
+   */
+  activate?(): void;
   destroy(): void;
 }
 
