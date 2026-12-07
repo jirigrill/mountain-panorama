@@ -1,31 +1,86 @@
-import type { Overlay, ViewerState } from "../contracts.js";
+import type { ViewerState } from "../contracts.js";
 import { DWELL_MS } from "../viewer/viewer.js";
-import { createOverlayView, type OverlayMetricView, type OverlayView } from "./overlay-view.js";
+import {
+  createOverlayView,
+  formatLocalTime,
+  planOverlayUpdate,
+  type OverlayMetricView,
+  type OverlayUpdate,
+  type OverlayView,
+} from "./overlay-view.js";
+
+/** Keeps the Prague clock current across a 20 s dwell without a state emit. */
+const CLOCK_REFRESH_MS = 10_000;
+
+interface OverlayNodes {
+  readonly readings: HTMLElement;
+  readonly clock: HTMLElement;
+}
+
+interface RightBlock extends OverlayNodes {
+  readonly element: HTMLElement;
+}
 
 /**
  * Thin DOM layer for the Variant A Czech lower-third. All formatting and metric
- * omission rules live in the pure `createOverlayView` model.
+ * omission rules live in the pure `createOverlayView` model; the update plan
+ * keeps same-Spot Conditions refreshes from rebuilding the bar mid-dwell.
  */
 export function createOverlayRenderer(root: HTMLElement): (state: ViewerState) => void {
-  let lastOverlay: Overlay | null | undefined;
+  let rendered: OverlayView | null = null;
+  let nodes: OverlayNodes | null = null;
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopClock = (): void => {
+    if (clockTimer !== null) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+
+  const refreshClock = (): void => {
+    if (nodes !== null) {
+      nodes.clock.textContent = formatLocalTime(Date.now());
+    }
+  };
+
+  const mount = (view: OverlayView): void => {
+    stopClock();
+    nodes = renderOverlay(root, view);
+    rendered = view;
+    clockTimer = setInterval(refreshClock, CLOCK_REFRESH_MS);
+  };
 
   return (state) => {
-    if (state.overlay === lastOverlay) {
-      return;
+    const next = state.overlay === null ? null : createOverlayView(state.overlay, Date.now());
+    const update: OverlayUpdate = planOverlayUpdate(rendered, next);
+
+    switch (update.kind) {
+      case "none":
+        return;
+      case "clear":
+        stopClock();
+        rendered = null;
+        nodes = null;
+        root.replaceChildren();
+        return;
+      case "rebuild":
+        mount(update.view);
+        return;
+      case "refresh":
+        if (nodes === null || next === null) {
+          if (next !== null) {
+            mount(next);
+          }
+          return;
+        }
+        applyRefresh(nodes, update.metrics, update.localTime);
+        rendered = next;
     }
-    lastOverlay = state.overlay;
-    renderOverlay(root, state.overlay);
   };
 }
 
-function renderOverlay(root: HTMLElement, overlay: Overlay | null): void {
-  if (overlay === null) {
-    root.replaceChildren();
-    return;
-  }
-
-  const view = createOverlayView(overlay, Date.now());
-
+function renderOverlay(root: HTMLElement, view: OverlayView): OverlayNodes {
   const scrim = document.createElement("div");
   scrim.className = "overlay-scrim";
 
@@ -35,8 +90,24 @@ function renderOverlay(root: HTMLElement, overlay: Overlay | null): void {
   bar.setAttribute("aria-live", "polite");
   bar.style.setProperty("--dwell-ms", `${String(DWELL_MS)}ms`);
 
-  bar.append(renderLeft(view), renderRight(view), renderProgress());
+  const right = renderRight(view);
+  bar.append(renderLeft(view), right.element, renderProgress());
   root.replaceChildren(scrim, bar);
+
+  return { readings: right.readings, clock: right.clock };
+}
+
+/**
+ * Swaps only the readings subtree and clock text, leaving the bar, kicker,
+ * name, meta, and dwell-progress nodes (and their animation timelines) intact.
+ */
+function applyRefresh(
+  nodes: OverlayNodes,
+  metrics: readonly OverlayMetricView[],
+  localTime: string,
+): void {
+  nodes.clock.textContent = localTime;
+  nodes.readings.replaceChildren(...renderReadings(metrics));
 }
 
 function renderLeft(view: OverlayView): HTMLElement {
@@ -74,23 +145,13 @@ function renderLeft(view: OverlayView): HTMLElement {
   return left;
 }
 
-function renderRight(view: OverlayView): HTMLElement {
+function renderRight(view: OverlayView): RightBlock {
   const right = document.createElement("div");
   right.className = "overlay-right";
 
-  if (view.metrics.length > 0) {
-    const metrics = document.createElement("div");
-    metrics.className = "overlay-metrics";
-    for (const metric of view.metrics) {
-      metrics.append(renderMetric(metric));
-    }
-
-    const divider = document.createElement("div");
-    divider.className = "overlay-divider";
-    divider.setAttribute("aria-hidden", "true");
-
-    right.append(metrics, divider);
-  }
+  const readings = document.createElement("div");
+  readings.className = "overlay-readings";
+  readings.append(...renderReadings(view.metrics));
 
   const meta = document.createElement("div");
   meta.className = "overlay-meta";
@@ -105,9 +166,27 @@ function renderRight(view: OverlayView): HTMLElement {
   badge.textContent = view.badge;
 
   meta.append(clock, badge);
-  right.append(meta);
+  right.append(readings, meta);
 
-  return right;
+  return { element: right, readings, clock };
+}
+
+function renderReadings(metrics: readonly OverlayMetricView[]): HTMLElement[] {
+  if (metrics.length === 0) {
+    return [];
+  }
+
+  const readings = document.createElement("div");
+  readings.className = "overlay-metrics";
+  for (const metric of metrics) {
+    readings.append(renderMetric(metric));
+  }
+
+  const divider = document.createElement("div");
+  divider.className = "overlay-divider";
+  divider.setAttribute("aria-hidden", "true");
+
+  return [readings, divider];
 }
 
 function renderMetric(metric: OverlayMetricView): HTMLElement {

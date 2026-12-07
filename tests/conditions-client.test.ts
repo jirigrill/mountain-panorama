@@ -89,6 +89,44 @@ describe("ConditionsClient", () => {
     client.destroy();
   });
 
+  it("drops a payload that is already stale when it is received", async () => {
+    const fake = createFakeConditionsFetch();
+    const client = new ConditionsClient({ fetch: fake.fetch, maxEntries: 14 });
+
+    const pending = client.prefetch("lysa-hora-rokytnice");
+    fake.calls[0]?.resolve({
+      temperatureC: -4.2,
+      snowDepthCm: 112,
+      fetchedAtMs: NOW_MS - CONDITIONS_MAX_AGE_MS - 1,
+    });
+
+    await expect(pending).resolves.toBeNull();
+    expect(client.get("lysa-hora-rokytnice")).toBeNull();
+
+    client.destroy();
+  });
+
+  it("expires cached Conditions based on the payload fetchedAtMs, not receipt time", async () => {
+    const fake = createFakeConditionsFetch();
+    const client = new ConditionsClient({ fetch: fake.fetch, maxEntries: 14 });
+    const ageAtReceiptMs = 120_000;
+
+    const pending = client.prefetch("lysa-hora-rokytnice");
+    fake.calls[0]?.resolve({
+      temperatureC: -4.2,
+      fetchedAtMs: NOW_MS - ageAtReceiptMs,
+    });
+    await pending;
+
+    vi.advanceTimersByTime(CONDITIONS_MAX_AGE_MS - ageAtReceiptMs);
+    expect(client.get("lysa-hora-rokytnice")).not.toBeNull();
+
+    vi.advanceTimersByTime(1);
+    expect(client.get("lysa-hora-rokytnice")).toBeNull();
+
+    client.destroy();
+  });
+
   it("resolves null on HTTP or network failures without rejecting", async () => {
     const fake = createFakeConditionsFetch();
     const client = new ConditionsClient({ fetch: fake.fetch, maxEntries: 14 });

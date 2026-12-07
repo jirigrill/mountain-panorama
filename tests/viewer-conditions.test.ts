@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOG } from "../src/catalog.js";
-import { CONDITIONS_TIMEOUT_MS } from "../src/conditions/client.js";
+import { CONDITIONS_MAX_AGE_MS, CONDITIONS_TIMEOUT_MS } from "../src/conditions/client.js";
 import type { FetchFn, Overlay, ViewerState } from "../src/contracts.js";
 import { createOverlayView } from "../src/ui/overlay-view.js";
 import { DWELL_MS, PRELOAD_LEAD_MS, ViewerController } from "../src/viewer/viewer.js";
@@ -150,6 +150,25 @@ describe("ViewerController Conditions pre-fetch", () => {
     const metrics = createOverlayView(overlayOf(viewer), NOW_MS).metrics;
     expect(metrics.map((metric) => metric.key)).toEqual(["temperature", "weather"]);
     expect(JSON.stringify(viewer.getState())).not.toContain("--");
+  });
+
+  it("never displays readings that are already stale when the response arrives", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW_MS);
+    const conditionsFetch = createFakeConditionsFetch();
+    const { viewer } = startViewer(conditionsFetch.fetch);
+
+    conditionsFetch.calls[0]?.resolve({
+      temperatureC: -4.2,
+      snowDepthCm: 112,
+      weatherCondition: "Sněžení",
+      fetchedAtMs: NOW_MS - CONDITIONS_MAX_AGE_MS - 1,
+    });
+    await flushConditions();
+
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
+    expect(overlayOf(viewer).conditions).toBeUndefined();
+    expect(createOverlayView(overlayOf(viewer), NOW_MS).metrics).toEqual([]);
   });
 
   it("keeps Spot identity and live video when Conditions arrive as an empty snapshot", async () => {

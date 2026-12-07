@@ -99,3 +99,66 @@ export function createOverlayView(overlay: Overlay, nowMs: number): OverlayView 
     metrics: buildMetrics(overlay.conditions),
   };
 }
+
+/**
+ * How the DOM layer should respond to a new render model. A `refresh` keeps the
+ * existing bar, kicker, name, and dwell-progress nodes (and their running
+ * animations) and only swaps the readings subtree plus the clock text.
+ */
+export type OverlayUpdate =
+  | { readonly kind: "none" }
+  | { readonly kind: "clear" }
+  | { readonly kind: "rebuild"; readonly view: OverlayView }
+  | {
+      readonly kind: "refresh";
+      readonly localTime: string;
+      readonly metrics: readonly OverlayMetricView[];
+    };
+
+function sameIdentity(previous: OverlayView, next: OverlayView): boolean {
+  return (
+    previous.name === next.name &&
+    previous.regionKicker === next.regionKicker &&
+    previous.elevation === next.elevation &&
+    previous.operator === next.operator
+  );
+}
+
+function sameMetrics(
+  previous: readonly OverlayMetricView[],
+  next: readonly OverlayMetricView[],
+): boolean {
+  return (
+    previous.length === next.length &&
+    previous.every((metric, index) => {
+      const other = next[index];
+      return (
+        other !== undefined &&
+        metric.key === other.key &&
+        metric.label === other.label &&
+        metric.value === other.value
+      );
+    })
+  );
+}
+
+/**
+ * Decides whether an Overlay update is a genuine Spot switch, a same-Spot
+ * Conditions refresh, a clear, or a no-op. Full rebuilds are reserved for Spot
+ * identity changes and null transitions so animations never replay mid-dwell.
+ */
+export function planOverlayUpdate(
+  previous: OverlayView | null,
+  next: OverlayView | null,
+): OverlayUpdate {
+  if (next === null) {
+    return previous === null ? { kind: "none" } : { kind: "clear" };
+  }
+  if (previous === null || !sameIdentity(previous, next)) {
+    return { kind: "rebuild", view: next };
+  }
+  if (previous.localTime === next.localTime && sameMetrics(previous.metrics, next.metrics)) {
+    return { kind: "none" };
+  }
+  return { kind: "refresh", localTime: next.localTime, metrics: next.metrics };
+}

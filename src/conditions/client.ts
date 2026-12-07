@@ -15,15 +15,6 @@ export interface ConditionsClientDeps {
   readonly fetch: FetchFn;
   /** Hard cap; the viewer passes the fixed Catalog size. */
   readonly maxEntries: number;
-  readonly endpoint?: string;
-  readonly timeoutMs?: number;
-  readonly maxAgeMs?: number;
-  readonly now?: () => number;
-}
-
-interface CachedConditions {
-  readonly conditions: Conditions;
-  readonly cachedAtMs: number;
 }
 
 interface PendingRequest {
@@ -52,6 +43,15 @@ function toNonEmptyString(value: unknown): string | null {
   }
   const trimmed = value.trim();
   return trimmed === "" ? null : trimmed;
+}
+
+/**
+ * Freshness is keyed to the payload's own observation timestamp, never to the
+ * moment the response was received, so edge-cached readings cannot be shown as
+ * if they were current.
+ */
+function isStale(conditions: Conditions, nowMs: number): boolean {
+  return nowMs - conditions.fetchedAtMs > CONDITIONS_MAX_AGE_MS;
 }
 
 /**
@@ -85,33 +85,24 @@ export function normalizeConditions(payload: unknown, fallbackFetchedAtMs: numbe
  * resolve to `null` so playback and Spot switching never depend on weather.
  */
 export class ConditionsClient {
-  private readonly cache = new Map<string, CachedConditions>();
+  private readonly cache = new Map<string, Conditions>();
   private readonly pending = new Map<string, PendingRequest>();
   private readonly timers = new Set<Timer>();
-  private readonly endpoint: string;
-  private readonly timeoutMs: number;
-  private readonly maxAgeMs: number;
-  private readonly now: () => number;
   private destroyed = false;
 
-  constructor(private readonly deps: ConditionsClientDeps) {
-    this.endpoint = deps.endpoint ?? CONDITIONS_ENDPOINT;
-    this.timeoutMs = deps.timeoutMs ?? CONDITIONS_TIMEOUT_MS;
-    this.maxAgeMs = deps.maxAgeMs ?? CONDITIONS_MAX_AGE_MS;
-    this.now = deps.now ?? Date.now;
-  }
+  constructor(private readonly deps: ConditionsClientDeps) {}
 
   /** Returns fresh cached Conditions, or null when absent or stale. */
   get(spotId: string): Conditions | null {
-    const entry = this.cache.get(spotId);
-    if (entry === undefined) {
+    const conditions = this.cache.get(spotId);
+    if (conditions === undefined) {
       return null;
     }
-    if (this.now() - entry.cachedAtMs > this.maxAgeMs) {
+    if (isStale(conditions, Date.now())) {
       this.cache.delete(spotId);
       return null;
     }
-    return entry.conditions;
+    return conditions;
   }
 
   /** Starts (or joins) a best-effort on-demand fetch for one Spot. */
@@ -149,7 +140,7 @@ export class ConditionsClient {
     spotId: string,
     controller: AbortController,
   ): Promise<Conditions | null> {
-    const url = `${this.endpoint}?${new URLSearchParams({ spot: spotId }).toString()}`;
+    const url = `${CONDITIONS_ENDPOINT}?${new URLSearchParams({ spot: spotId }).toString()}`;
     const fetchPromise = (async (): Promise<Conditions | null> => {
       const response = await this.deps.fetch(url, {
         headers: { Accept: "application/json" },
@@ -159,11 +150,11 @@ export class ConditionsClient {
         return null;
       }
       const payload: unknown = await response.json();
-      return normalizeConditions(payload, this.now());
+      return normalizeConditions(payload, Date.now());
     })();
 
     const result = await this.withTimeout(fetchPromise, controller);
-    if (result === null || this.destroyed) {
+    if (result === null || this.destroyed || isStale(result, Date.now())) {
       return null;
     }
     this.remember(spotId, result);
@@ -204,7 +195,7 @@ export class ConditionsClient {
       timer = setTimeout(() => {
         controller.abort();
         finish(null);
-      }, this.timeoutMs);
+      }, CONDITIONS_TIMEOUT_MS);
       this.timers.add(timer);
 
       promise.then(
@@ -220,7 +211,7 @@ export class ConditionsClient {
 
   private remember(spotId: string, conditions: Conditions): void {
     this.cache.delete(spotId);
-    this.cache.set(spotId, { conditions, cachedAtMs: this.now() });
+    this.cache.set(spotId, conditions);
 
     const maxEntries = Math.max(1, this.deps.maxEntries);
     while (this.cache.size > maxEntries) {

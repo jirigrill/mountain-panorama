@@ -183,6 +183,17 @@ body {
   animation: overlay-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
 }
 
+.overlay-readings {
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 2.2vw, 34px);
+}
+
+/* An empty readings wrapper must not leave a flex gap before the meta block. */
+.overlay-readings:empty {
+  display: none;
+}
+
 .overlay-metrics {
   display: flex;
   align-items: center;

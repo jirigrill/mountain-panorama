@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Overlay } from "../src/contracts.js";
-import { createOverlayView, formatElevation, formatLocalTime } from "../src/ui/overlay-view.js";
+import {
+  createOverlayView,
+  formatElevation,
+  formatLocalTime,
+  planOverlayUpdate,
+} from "../src/ui/overlay-view.js";
 
 const NOW_MS = Date.UTC(2026, 11, 7, 15, 0, 0);
 
@@ -91,5 +96,73 @@ describe("Overlay view model", () => {
     expect(view.localTime).toBe("16:00");
     expect(view.badge).toBe("LIVE");
     expect(JSON.stringify(view)).not.toContain("--");
+  });
+});
+
+describe("Overlay update planning", () => {
+  it("patches metrics and clock in place for a same-Spot conditions update", () => {
+    const previous = createOverlayView(fullOverlay(), NOW_MS);
+    const next = createOverlayView(
+      {
+        ...fullOverlay(),
+        conditions: { temperatureC: -6.8, weatherCondition: "Mlha", fetchedAtMs: NOW_MS + 60_000 },
+      },
+      NOW_MS + 60_000,
+    );
+
+    const update = planOverlayUpdate(previous, next);
+
+    expect(update).toEqual({
+      kind: "refresh",
+      localTime: "16:01",
+      metrics: [
+        { key: "temperature", label: "Teplota", value: "-6,8 °C" },
+        { key: "weather", label: "Počasí", value: "Mlha" },
+      ],
+    });
+  });
+
+  it("rebuilds only when the rendered Spot identity changes", () => {
+    const previous = createOverlayView(fullOverlay(), NOW_MS);
+    const next = createOverlayView(
+      {
+        name: "Praděd – Vysílač",
+        region: "Jeseníky",
+        feedType: "live",
+        elevationMeters: 1491,
+        conditions: { temperatureC: -3, fetchedAtMs: NOW_MS },
+      },
+      NOW_MS,
+    );
+
+    expect(planOverlayUpdate(previous, next)).toEqual({ kind: "rebuild", view: next });
+  });
+
+  it("clears on null transitions and rebuilds when an Overlay reappears", () => {
+    const view = createOverlayView(fullOverlay(), NOW_MS);
+
+    expect(planOverlayUpdate(view, null)).toEqual({ kind: "clear" });
+    expect(planOverlayUpdate(null, null)).toEqual({ kind: "none" });
+    expect(planOverlayUpdate(null, view)).toEqual({ kind: "rebuild", view });
+  });
+
+  it("keeps zero-snow and unavailable metrics omitted during a refresh", () => {
+    const previous = createOverlayView(fullOverlay(), NOW_MS);
+    const next = createOverlayView(
+      {
+        ...fullOverlay(),
+        conditions: { temperatureC: 0, snowDepthCm: 0, fetchedAtMs: NOW_MS + 60_000 },
+      },
+      NOW_MS + 60_000,
+    );
+
+    const update = planOverlayUpdate(previous, next);
+
+    expect(update.kind).toBe("refresh");
+    if (update.kind !== "refresh") {
+      throw new Error("Expected a refresh update");
+    }
+    expect(update.metrics).toEqual([{ key: "temperature", label: "Teplota", value: "0,0 °C" }]);
+    expect(JSON.stringify(update)).not.toContain("--");
   });
 });
