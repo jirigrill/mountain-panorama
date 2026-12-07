@@ -1,0 +1,6 @@
+# Sandcastle runtime artifacts (worktrees, logs, sessions, local env)
+.env
+logs/
+worktrees/
+sessions/
+patches/
