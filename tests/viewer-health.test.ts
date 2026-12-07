@@ -19,6 +19,7 @@ import {
   stallSlot,
   type FakeVideoSlot,
 } from "./support/fake-video-slot.js";
+import { unavailableFetch } from "./support/fake-conditions-fetch.js";
 
 const TWO_SPOT_CATALOG: Catalog = { spots: CATALOG.spots.slice(0, 2) };
 
@@ -70,6 +71,7 @@ function startViewer(options: { catalog?: Catalog; network?: NetworkStatus } = {
   const viewer = new ViewerController({
     catalog: options.catalog ?? CATALOG,
     createVideoSlot: factory,
+    fetch: unavailableFetch,
     network: options.network,
   });
   const emitted: ViewerState[] = [];

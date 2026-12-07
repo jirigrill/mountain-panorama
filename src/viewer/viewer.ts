@@ -1,5 +1,9 @@
+import { ConditionsClient } from "../conditions/client.js";
+import { displayConditions } from "../conditions/overlay.js";
 import type {
   Catalog,
+  Conditions,
+  FetchFn,
   NetworkStatus,
   Overlay,
   Spot,
@@ -42,14 +46,19 @@ interface CooldownRecord {
 export interface ViewerControllerDeps {
   readonly catalog: Catalog;
   readonly createVideoSlot: VideoSlotFactory;
+  readonly fetch: FetchFn;
   readonly network?: NetworkStatus;
 }
 
-function toOverlay(spot: Spot): Overlay {
+function toOverlay(spot: Spot, conditions: Conditions | undefined): Overlay {
+  const displayed = displayConditions(conditions);
   return {
     name: spot.name,
     region: spot.region,
     feedType: spot.feed.type,
+    elevationMeters: spot.elevationMeters,
+    ...(spot.operator === undefined ? {} : { operator: spot.operator }),
+    ...(displayed === undefined ? {} : { conditions: displayed }),
   };
 }
 
@@ -81,8 +90,10 @@ export class ViewerController {
   private readonly cooldowns = new Map<string, CooldownRecord>();
   private readonly crossfadeTimers = new Set<Timer>();
   private readonly outgoingSlots = new Set<VideoSlot>();
+  private readonly conditions: ConditionsClient;
 
   private started = false;
+  private destroyed = false;
   private totalOutage = false;
   private activeSlot: VideoSlot | null = null;
   private standbySlot: VideoSlot | null = null;
@@ -105,7 +116,12 @@ export class ViewerController {
   private outageCursor = -1;
   private unsubscribeOnline: (() => void) | null = null;
 
-  constructor(private readonly deps: ViewerControllerDeps) {}
+  constructor(private readonly deps: ViewerControllerDeps) {
+    this.conditions = new ConditionsClient({
+      fetch: deps.fetch,
+      maxEntries: deps.catalog.spots.length,
+    });
+  }
 
   subscribe(listener: (state: ViewerState) => void): () => void {
     this.listeners.add(listener);
@@ -134,6 +150,8 @@ export class ViewerController {
   }
 
   destroy(): void {
+    this.destroyed = true;
+    this.conditions.destroy();
     this.unsubscribeOnline?.();
     this.unsubscribeOnline = null;
     this.clearCycleTimers();
@@ -179,7 +197,8 @@ export class ViewerController {
     this.loadSlot(slot, spot);
     this.armActiveStartup(slot);
     // Boot optimistically as live; the slot downgrades to unavailable on error or stall.
-    this.emit({ spot, overlay: toOverlay(spot), streamHealth: "live", totalOutage: false });
+    this.emit({ spot, overlay: this.overlayFor(spot), streamHealth: "live", totalOutage: false });
+    this.requestConditions(spot);
     this.scheduleCycle();
   }
 
@@ -254,6 +273,7 @@ export class ViewerController {
     this.standbyLive = false;
     this.loadSlot(slot, spot);
     this.armStandbyStartup(slot);
+    this.requestConditions(spot);
   }
 
   private handleDwellExpired(): void {
@@ -289,7 +309,12 @@ export class ViewerController {
     this.markLive(spot);
 
     slot.activate?.();
-    this.emit({ spot, overlay: toOverlay(spot), streamHealth: "live", totalOutage: false });
+    this.emit({
+      spot,
+      overlay: this.overlayFor(spot),
+      streamHealth: "live",
+      totalOutage: false,
+    });
     this.scheduleCycle();
 
     if (outgoing !== null) {
@@ -514,6 +539,7 @@ export class ViewerController {
     this.recoveryIndex = index;
     this.loadSlot(slot, spot);
     this.armRecoveryStartup(slot);
+    this.requestConditions(spot);
   }
 
   private completeOutageRecovery(slot: VideoSlot): void {
@@ -535,7 +561,12 @@ export class ViewerController {
     this.activeLive = true;
     this.markLive(spot);
     slot.activate?.();
-    this.emit({ spot, overlay: toOverlay(spot), streamHealth: "live", totalOutage: false });
+    this.emit({
+      spot,
+      overlay: this.overlayFor(spot),
+      streamHealth: "live",
+      totalOutage: false,
+    });
     this.scheduleCycle();
   }
 
@@ -608,6 +639,37 @@ export class ViewerController {
       }
     }
     return null;
+  }
+
+  private overlayFor(spot: Spot): Overlay {
+    return toOverlay(spot, this.conditions.get(spot.id) ?? undefined);
+  }
+
+  private requestConditions(spot: Spot): void {
+    if (this.destroyed) {
+      return;
+    }
+    void this.conditions.prefetch(spot.id).then((conditions) => {
+      if (conditions !== null) {
+        this.applyConditions(spot.id, conditions);
+      }
+    });
+  }
+
+  private applyConditions(spotId: string, conditions: Conditions): void {
+    if (this.destroyed || this.totalOutage) {
+      return;
+    }
+    const spot = this.currentSpot();
+    if (spot === null || spot.id !== spotId) {
+      return;
+    }
+    this.emit({
+      spot,
+      overlay: toOverlay(spot, conditions),
+      streamHealth: this.state.streamHealth,
+      totalOutage: false,
+    });
   }
 
   private currentSpot(): Spot | null {
@@ -696,7 +758,7 @@ export class ViewerController {
     if (this.state.spot?.id === spot.id && this.state.streamHealth === streamHealth) {
       return;
     }
-    this.emit({ spot, overlay: toOverlay(spot), streamHealth, totalOutage: false });
+    this.emit({ spot, overlay: this.overlayFor(spot), streamHealth, totalOutage: false });
   }
 
   private emit(state: ViewerState): void {

@@ -17,6 +17,7 @@ import {
   stallSlot,
   type FakeVideoSlot,
 } from "./support/fake-video-slot.js";
+import { unavailableFetch } from "./support/fake-conditions-fetch.js";
 
 // Independent source of truth for the deterministic region-grouped tour order.
 // Deliberately not derived from CATALOG.spots so a Catalog reorder fails this test.
@@ -52,7 +53,11 @@ function startViewer(): {
   emitted: ViewerState[];
 } {
   const { factory, slots } = createFakeFactory();
-  const viewer = new ViewerController({ catalog: CATALOG, createVideoSlot: factory });
+  const viewer = new ViewerController({
+    catalog: CATALOG,
+    createVideoSlot: factory,
+    fetch: unavailableFetch,
+  });
   const emitted: ViewerState[] = [];
   viewer.subscribe((state) => emitted.push(state));
   viewer.start();
@@ -76,6 +81,8 @@ describe("ViewerController", () => {
       name: "Lysá hora (Rokytnice n. J.)",
       region: "Krkonoše",
       feedType: "live",
+      elevationMeters: 1312,
+      operator: "NETAIR, s.r.o.",
     });
     expect(state?.streamHealth).toBe("live");
     expect(state?.totalOutage).toBe(false);
