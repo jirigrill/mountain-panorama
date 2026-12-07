@@ -1,52 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATALOG } from "../src/catalog.js";
-import type {
-  VideoFeed,
-  VideoSlot,
-  VideoSlotCallbacks,
-  VideoSlotFactory,
-  ViewerState,
-} from "../src/contracts.js";
+import type { ViewerState } from "../src/contracts.js";
 import {
   CROSSFADE_MS,
   DWELL_MS,
   PRELOAD_LEAD_MS,
+  STALL_TIMEOUT_MS,
   ViewerController,
 } from "../src/viewer/viewer.js";
-
-class FakeVideoSlot implements VideoSlot {
-  feed: VideoFeed | null = null;
-  callbacks: VideoSlotCallbacks | null = null;
-  destroyed = false;
-  activated = false;
-
-  load(feed: VideoFeed, callbacks: VideoSlotCallbacks): void {
-    this.feed = feed;
-    this.callbacks = callbacks;
-  }
-
-  activate(): void {
-    this.activated = true;
-  }
-
-  destroy(): void {
-    this.destroyed = true;
-  }
-}
-
-function createFakeFactory(): { factory: VideoSlotFactory; slots: FakeVideoSlot[] } {
-  const slots: FakeVideoSlot[] = [];
-  return {
-    slots,
-    factory: {
-      create() {
-        const slot = new FakeVideoSlot();
-        slots.push(slot);
-        return slot;
-      },
-    },
-  };
-}
+import {
+  confirmLive,
+  createFakeFactory,
+  failSlot,
+  recoverSlot,
+  slotAt,
+  stallSlot,
+  type FakeVideoSlot,
+} from "./support/fake-video-slot.js";
 
 // Independent source of truth for the deterministic region-grouped tour order.
 // Deliberately not derived from CATALOG.spots so a Catalog reorder fails this test.
@@ -90,21 +60,6 @@ function startViewer(): {
   return { viewer, slots, emitted };
 }
 
-function slotAt(slots: readonly FakeVideoSlot[], index: number): FakeVideoSlot {
-  const slot = slots[index];
-  if (slot === undefined) {
-    throw new Error(`Expected a VideoSlot at index ${String(index)}`);
-  }
-  return slot;
-}
-
-function confirmLive(slot: FakeVideoSlot): void {
-  if (slot.callbacks === null) {
-    throw new Error("Expected the VideoSlot to have loaded");
-  }
-  slot.callbacks.onLive();
-}
-
 function spotIdAt(index: number): string | undefined {
   return CATALOG.spots[index]?.id;
 }
@@ -123,6 +78,7 @@ describe("ViewerController", () => {
       feedType: "live",
     });
     expect(state?.streamHealth).toBe("live");
+    expect(state?.totalOutage).toBe(false);
 
     expect(slots).toHaveLength(1);
     expect(slots[0]?.feed).toEqual(CATALOG.spots[0]?.feed);
@@ -138,19 +94,19 @@ describe("ViewerController", () => {
     expect(viewer.getState().streamHealth).toBe("unavailable");
   });
 
-  it("treats a mid-playback stall as unavailable and recovery as live again", () => {
+  it("keeps a transient mid-playback stall live when playback recovers within 5 s", () => {
+    vi.useFakeTimers();
     const { viewer, slots, emitted } = startViewer();
 
-    slots[0]?.callbacks?.onStall();
-    expect(viewer.getState().streamHealth).toBe("unavailable");
-
-    slots[0]?.callbacks?.onRecovered();
+    confirmLive(slotAt(slots, 0));
+    stallSlot(slotAt(slots, 0));
+    vi.advanceTimersByTime(STALL_TIMEOUT_MS - 1);
     expect(viewer.getState().streamHealth).toBe("live");
-    expect(emitted.map((state) => state.streamHealth)).toEqual([
-      "live",
-      "unavailable",
-      "live",
-    ]);
+
+    recoverSlot(slotAt(slots, 0));
+    vi.advanceTimersByTime(1);
+    expect(viewer.getState().streamHealth).toBe("live");
+    expect(emitted.map((state) => state.streamHealth)).toEqual(["live"]);
   });
 
   it("does not create another VideoSlot when started twice", () => {
@@ -223,6 +179,7 @@ describe("ViewerController cycling", () => {
     vi.useFakeTimers();
     const { viewer, slots } = startViewer();
 
+    confirmLive(slotAt(slots, 0));
     vi.advanceTimersByTime(DWELL_MS);
     expect(slots).toHaveLength(2);
     expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
@@ -236,6 +193,7 @@ describe("ViewerController cycling", () => {
   it("cycles through every Catalog Spot in deterministic region-grouped order and wraps", () => {
     vi.useFakeTimers();
     const { viewer, slots } = startViewer();
+    confirmLive(slotAt(slots, 0));
     const visited = [viewer.getState().spot?.id];
 
     for (let step = 0; step < EXPECTED_TOUR_IDS.length; step += 1) {
@@ -250,35 +208,33 @@ describe("ViewerController cycling", () => {
     viewer.destroy();
   });
 
-  it("reschedules the current Spot when the post-expiry standby retry fails instead of latching", () => {
+  it("invisibly retries the next eligible candidate when preloaded standbys fail", () => {
     vi.useFakeTimers();
-    const { viewer, slots } = startViewer();
+    const { viewer, slots, emitted } = startViewer();
 
-    // The first standby fails before the dwell expires; the tour waits for a retry.
+    confirmLive(slotAt(slots, 0));
     vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
     expect(slots).toHaveLength(2);
-    slotAt(slots, 1).callbacks?.onError(new Error("standby failed"));
+
+    // The first standby fails; the current Spot stays visible and the next
+    // candidate starts loading immediately.
+    failSlot(slotAt(slots, 1));
     expect(slotAt(slots, 1).destroyed).toBe(true);
-
-    // Dwell expiry starts the retry standby but keeps the current Spot on screen.
-    vi.advanceTimersByTime(PRELOAD_LEAD_MS);
     expect(slots).toHaveLength(3);
+    expect(slotAt(slots, 2).feed).toEqual(CATALOG.spots[2]?.feed);
     expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
 
-    // The retry also fails; a fresh full dwell must be armed for the current Spot.
-    slotAt(slots, 2).callbacks?.onError(new Error("retry failed"));
+    // The second candidate also fails; the tour keeps trying without a black screen.
+    failSlot(slotAt(slots, 2));
     expect(slotAt(slots, 2).destroyed).toBe(true);
+    expect(slots).toHaveLength(4);
     expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
 
-    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS - 1);
-    expect(slots).toHaveLength(3);
-    vi.advanceTimersByTime(1);
-    expect(slots).toHaveLength(4);
-
-    // The recovered tour resumes normally after the fresh dwell.
+    // The third candidate confirms and is committed at dwell expiry.
     confirmLive(slotAt(slots, 3));
     vi.advanceTimersByTime(PRELOAD_LEAD_MS);
-    expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(3));
+    expect(emitted.map((state) => state.spot?.id)).toEqual([spotIdAt(0), spotIdAt(3)]);
 
     viewer.destroy();
   });
@@ -287,18 +243,20 @@ describe("ViewerController cycling", () => {
     vi.useFakeTimers();
     const { viewer, slots } = startViewer();
 
+    confirmLive(slotAt(slots, 0));
     vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
     confirmLive(slotAt(slots, 1));
-    slotAt(slots, 1).callbacks?.onStall();
+    stallSlot(slotAt(slots, 1));
     expect(slotAt(slots, 1).destroyed).toBe(true);
+    expect(slots).toHaveLength(3);
 
-    // Dwell expiry must not commit the stalled standby; it retries the next Spot.
+    // Dwell expiry must not commit the stalled standby; its Spot is skipped.
     vi.advanceTimersByTime(PRELOAD_LEAD_MS);
     expect(viewer.getState().spot?.id).toBe(spotIdAt(0));
     expect(slots).toHaveLength(3);
 
     confirmLive(slotAt(slots, 2));
-    expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
+    expect(viewer.getState().spot?.id).toBe(spotIdAt(2));
 
     viewer.destroy();
   });
@@ -307,6 +265,7 @@ describe("ViewerController cycling", () => {
     vi.useFakeTimers();
     const { viewer, slots, emitted } = startViewer();
 
+    confirmLive(slotAt(slots, 0));
     vi.advanceTimersByTime(DWELL_MS);
     confirmLive(slotAt(slots, 1));
     expect(viewer.getState().spot?.id).toBe(spotIdAt(1));
@@ -327,6 +286,7 @@ describe("ViewerController cycling", () => {
     vi.useFakeTimers();
     const { viewer, slots } = startViewer();
 
+    confirmLive(slotAt(slots, 0));
     vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
     expect(slots).toHaveLength(2);
 
@@ -342,6 +302,7 @@ describe("ViewerController cycling", () => {
     vi.useFakeTimers();
     const { viewer, slots } = startViewer();
 
+    confirmLive(slotAt(slots, 0));
     vi.advanceTimersByTime(DWELL_MS);
     confirmLive(slotAt(slots, 1));
     expect(slotAt(slots, 0).destroyed).toBe(false);

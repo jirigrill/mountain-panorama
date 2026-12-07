@@ -56,6 +56,47 @@ body {
   pointer-events: none;
 }
 
+#status-root {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.outage-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 26px;
+  background: radial-gradient(circle at 50% 45%, #0b1220 0%, #05080f 68%);
+}
+
+.outage-spinner {
+  width: 34px;
+  height: 34px;
+  border: 2px solid rgba(125, 211, 252, 0.18);
+  border-top-color: rgba(125, 211, 252, 0.72);
+  border-radius: 50%;
+  animation: outage-spin 2400ms linear infinite;
+}
+
+.outage-message {
+  margin: 0;
+  color: rgba(226, 232, 240, 0.82);
+  font-size: clamp(15px, 1.4vw, 19px);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+@keyframes outage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .overlay-scrim {
   position: absolute;
   right: 0;
@@ -212,5 +253,9 @@ body {
 
   .overlay-progress {
     display: none;
+  }
+
+  .outage-spinner {
+    animation: none;
   }
 }
