@@ -22,12 +22,15 @@ function isAutoplayBlocked(error: unknown): boolean {
 }
 
 /**
- * Dual-deck <audio> adapter with self-hosted Track preloading and an audible
+ * Multi-deck <audio> adapter with self-hosted Track preloading and an audible
  * volume crossfade. The active deck reports remaining duration so the
  * controller can start the next Track ~2.5 s before the current one ends.
+ *
+ * Three decks are required so a Track can be verified for the next transition
+ * while the incoming deck ramps in and the outgoing deck is still fading out.
  */
 class HtmlSoundtrackPlayer implements SoundtrackPlayer {
-  private readonly decks: readonly [HTMLAudioElement, HTMLAudioElement];
+  private readonly decks: readonly HTMLAudioElement[];
   private readonly endedListeners = new Set<() => void>();
   private readonly errorListeners = new Set<(error: Error) => void>();
   private readonly remainingListeners = new Set<(remainingMs: number) => void>();
@@ -35,15 +38,14 @@ class HtmlSoundtrackPlayer implements SoundtrackPlayer {
   private active: HTMLAudioElement | null = null;
   private current: HTMLAudioElement | null = null;
   private prepared: PreparedTrack | null = null;
+  private fadingOut: HTMLAudioElement | null = null;
   private fadeTimer: Timer | null = null;
   private preloadCleanup: (() => void) | null = null;
   private preloadFail: ((error: Error) => void) | null = null;
   private destroyed = false;
 
   constructor() {
-    const first = this.createDeck();
-    const second = this.createDeck();
-    this.decks = [first, second];
+    this.decks = [this.createDeck(), this.createDeck(), this.createDeck()];
   }
 
   preload(track: Track): Promise<void> {
@@ -243,7 +245,11 @@ class HtmlSoundtrackPlayer implements SoundtrackPlayer {
   private findIdleDeck(): HTMLAudioElement | null {
     return (
       this.decks.find(
-        (deck) => deck !== this.active && deck !== this.current,
+        (deck) =>
+          deck !== this.active &&
+          deck !== this.current &&
+          deck !== this.fadingOut &&
+          deck !== this.prepared?.element,
       ) ?? null
     );
   }
@@ -279,6 +285,7 @@ class HtmlSoundtrackPlayer implements SoundtrackPlayer {
       return;
     }
 
+    this.fadingOut = outgoing;
     const startedAt = Date.now();
     incoming.volume = 0;
     this.fadeTimer = setInterval(() => {
@@ -287,7 +294,6 @@ class HtmlSoundtrackPlayer implements SoundtrackPlayer {
       outgoing.volume = 1 - progress;
       if (progress >= 1) {
         this.clearFade();
-        this.stopElement(outgoing);
         incoming.volume = 1;
       }
     }, FADE_STEP_MS);
@@ -297,6 +303,11 @@ class HtmlSoundtrackPlayer implements SoundtrackPlayer {
     if (this.fadeTimer !== null) {
       clearInterval(this.fadeTimer);
       this.fadeTimer = null;
+    }
+    const fadingOut = this.fadingOut;
+    this.fadingOut = null;
+    if (fadingOut !== null) {
+      this.stopElement(fadingOut);
     }
   }
 
