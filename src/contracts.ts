@@ -69,6 +69,19 @@ export interface ViewerState {
   readonly spot: Spot | null;
   readonly overlay: Overlay | null;
   readonly streamHealth: StreamHealth;
+  /**
+   * True while every Spot is unavailable or offline and the viewer is showing
+   * the calm total-outage screen instead of a live Spot.
+   */
+  readonly totalOutage: boolean;
+}
+
+/**
+ * Injected browser-connectivity seam. Composition wires the `online` event;
+ * tests drive it directly so outage recovery stays deterministic and offline.
+ */
+export interface NetworkStatus {
+  onOnline(listener: () => void): () => void;
 }
 
 export interface VideoSlotCallbacks {
