@@ -1,3 +1,4 @@
+import { backoffFor } from "../backoff.js";
 import { ConditionsClient } from "../conditions/client.js";
 import { displayConditions } from "../conditions/overlay.js";
 import type {
@@ -60,11 +61,6 @@ function toOverlay(spot: Spot, conditions: Conditions | undefined): Overlay {
     ...(spot.operator === undefined ? {} : { operator: spot.operator }),
     ...(displayed === undefined ? {} : { conditions: displayed }),
   };
-}
-
-function backoffFor(steps: readonly number[], attempt: number): number {
-  const last = steps[steps.length - 1];
-  return steps[Math.min(attempt, steps.length - 1)] ?? last ?? 0;
 }
 
 /**
