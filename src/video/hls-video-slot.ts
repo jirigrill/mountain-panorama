@@ -98,6 +98,10 @@ class HlsVideoSlot implements VideoSlot {
     callbacks.onError(new Error("HLS is not supported in this browser"));
   }
 
+  activate(): void {
+    this.video.classList.add("is-active");
+  }
+
   destroy(): void {
     this.callbacks = null;
     this.destroyHls();
