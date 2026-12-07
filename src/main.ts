@@ -25,6 +25,7 @@ const browserNetwork: NetworkStatus = {
 const viewer = new ViewerController({
   catalog: CATALOG,
   createVideoSlot: createHlsVideoSlotFactory(stage),
+  fetch: (input, init) => globalThis.fetch(input, init),
   network: browserNetwork,
 });
 
