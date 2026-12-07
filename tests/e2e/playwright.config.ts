@@ -9,7 +9,7 @@ const PREVIEW_URL = `http://127.0.0.1:${String(PREVIEW_PORT)}`;
  * renderers are exercised without touching the live network.
  */
 export default defineConfig({
-  testDir: "./e2e",
+  testDir: ".",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,

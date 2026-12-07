@@ -79,6 +79,7 @@ export class ViewerController {
     spot: null,
     overlay: null,
     streamHealth: "unavailable",
+    dwellStartedAtMs: 0,
     totalOutage: false,
   };
 
@@ -99,6 +100,7 @@ export class ViewerController {
   private activeHealth: StreamHealth | null = null;
   private currentIndex = -1;
   private dwellExpired = false;
+  private dwellStartedAtMs = 0;
   private preloadTimer: Timer | null = null;
   private dwellTimer: Timer | null = null;
   private activeStartupTimer: Timer | null = null;
@@ -192,10 +194,16 @@ export class ViewerController {
     this.dwellExpired = false;
     this.loadSlot(slot, spot);
     this.armActiveStartup(slot);
-    // Boot optimistically as live; the slot downgrades to unavailable on error or stall.
-    this.emit({ spot, overlay: this.overlayFor(spot), streamHealth: "live", totalOutage: false });
-    this.requestConditions(spot);
     this.scheduleCycle();
+    // Boot optimistically as live; the slot downgrades to unavailable on error or stall.
+    this.emit({
+      spot,
+      overlay: this.overlayFor(spot),
+      streamHealth: "live",
+      dwellStartedAtMs: this.dwellStartedAtMs,
+      totalOutage: false,
+    });
+    this.requestConditions(spot);
   }
 
   private loadSlot(slot: VideoSlot, spot: Spot): void {
@@ -218,6 +226,7 @@ export class ViewerController {
   private scheduleCycle(): void {
     this.clearCycleTimers();
     this.dwellExpired = false;
+    this.dwellStartedAtMs = Date.now();
 
     this.preloadTimer = setTimeout(() => {
       this.preloadTimer = null;
@@ -228,6 +237,19 @@ export class ViewerController {
       this.dwellTimer = null;
       this.handleDwellExpired();
     }, DWELL_MS);
+  }
+
+  /**
+   * Extends the current Spot's dwell when no next Spot is eligible. Emits a
+   * fresh state so the Overlay restarts its one-shot remaining-time animation
+   * instead of freezing the hairline at full for the whole extension.
+   */
+  private rearmDwell(): void {
+    this.scheduleCycle();
+    if (this.totalOutage || this.state.spot === null || this.state.overlay === null) {
+      return;
+    }
+    this.emit({ ...this.state, dwellStartedAtMs: this.dwellStartedAtMs });
   }
 
   private clearCycleTimers(): void {
@@ -253,7 +275,7 @@ export class ViewerController {
         return;
       }
       if (this.dwellExpired) {
-        this.scheduleCycle();
+        this.rearmDwell();
       }
       return;
     }
@@ -305,13 +327,14 @@ export class ViewerController {
     this.markLive(spot);
 
     slot.activate?.();
+    this.scheduleCycle();
     this.emit({
       spot,
       overlay: this.overlayFor(spot),
       streamHealth: "live",
+      dwellStartedAtMs: this.dwellStartedAtMs,
       totalOutage: false,
     });
-    this.scheduleCycle();
 
     if (outgoing !== null) {
       this.scheduleRemoval(outgoing);
@@ -482,6 +505,7 @@ export class ViewerController {
     this.currentIndex = -1;
     this.activeHealth = null;
     this.activeLive = false;
+    this.dwellStartedAtMs = 0;
     this.outageAttempt = 0;
     this.outageCursor = -1;
     for (const slot of slots) {
@@ -493,6 +517,7 @@ export class ViewerController {
       spot: null,
       overlay: null,
       streamHealth: "unavailable",
+      dwellStartedAtMs: 0,
       totalOutage: true,
     });
   }
@@ -557,13 +582,14 @@ export class ViewerController {
     this.activeLive = true;
     this.markLive(spot);
     slot.activate?.();
+    this.scheduleCycle();
     this.emit({
       spot,
       overlay: this.overlayFor(spot),
       streamHealth: "live",
+      dwellStartedAtMs: this.dwellStartedAtMs,
       totalOutage: false,
     });
-    this.scheduleCycle();
   }
 
   private failOutageRecovery(slot: VideoSlot): void {
@@ -664,6 +690,7 @@ export class ViewerController {
       spot,
       overlay: toOverlay(spot, conditions),
       streamHealth: this.state.streamHealth,
+      dwellStartedAtMs: this.dwellStartedAtMs,
       totalOutage: false,
     });
   }
@@ -754,7 +781,13 @@ export class ViewerController {
     if (this.state.spot?.id === spot.id && this.state.streamHealth === streamHealth) {
       return;
     }
-    this.emit({ spot, overlay: this.overlayFor(spot), streamHealth, totalOutage: false });
+    this.emit({
+      spot,
+      overlay: this.overlayFor(spot),
+      streamHealth,
+      dwellStartedAtMs: this.dwellStartedAtMs,
+      totalOutage: false,
+    });
   }
 
   private emit(state: ViewerState): void {

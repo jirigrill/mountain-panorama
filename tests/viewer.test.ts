@@ -197,6 +197,40 @@ describe("ViewerController cycling", () => {
     viewer.destroy();
   });
 
+  it("re-arms the dwell with a fresh start marker when no next Spot is eligible", () => {
+    vi.useFakeTimers();
+    const nowMs = Date.UTC(2026, 11, 7, 15, 0, 0);
+    vi.setSystemTime(nowMs);
+
+    const onlySpot = CATALOG.spots[0];
+    if (onlySpot === undefined) {
+      throw new Error("Expected a Catalog Spot");
+    }
+    const { factory, slots } = createFakeFactory();
+    const viewer = new ViewerController({
+      catalog: { spots: [onlySpot] },
+      createVideoSlot: factory,
+      fetch: unavailableFetch,
+    });
+    const emitted: ViewerState[] = [];
+    viewer.subscribe((state) => emitted.push(state));
+    viewer.start();
+    startedViewers.push(viewer);
+    confirmLive(slotAt(slots, 0));
+
+    expect(emitted.at(-1)?.spot?.id).toBe(onlySpot.id);
+    expect(emitted.at(-1)?.dwellStartedAtMs).toBe(nowMs);
+
+    // Every expiry with no eligible candidate begins a fresh 20 s dwell and
+    // must be observable so the Overlay can restart its progress animation.
+    vi.advanceTimersByTime(DWELL_MS);
+    expect(emitted.at(-1)?.spot?.id).toBe(onlySpot.id);
+    expect(emitted.at(-1)?.dwellStartedAtMs).toBe(nowMs + DWELL_MS);
+
+    vi.advanceTimersByTime(DWELL_MS);
+    expect(emitted.at(-1)?.dwellStartedAtMs).toBe(nowMs + 2 * DWELL_MS);
+  });
+
   it("cycles through every Catalog Spot in deterministic region-grouped order and wraps", () => {
     vi.useFakeTimers();
     const { viewer, slots } = startViewer();

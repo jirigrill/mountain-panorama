@@ -70,6 +70,12 @@ export interface ViewerState {
   readonly overlay: Overlay | null;
   readonly streamHealth: StreamHealth;
   /**
+   * Wall-clock start of the current dwell. Advances whenever a fresh dwell
+   * begins, including when no next Spot is eligible and the dwell is re-armed,
+   * so the Overlay can restart its remaining-time animation.
+   */
+  readonly dwellStartedAtMs: number;
+  /**
    * True while every Spot is unavailable or offline and the viewer is showing
    * the calm total-outage screen instead of a live Spot.
    */

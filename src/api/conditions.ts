@@ -1,4 +1,5 @@
 import { CATALOG } from "../catalog.js";
+import { isRecord, toFiniteNumber } from "../conditions/parse.js";
 import type { Conditions, FetchFn, Spot } from "../contracts.js";
 
 /** Stateless ČHMÚ Open Data proxy used by the browser SPA. */
@@ -34,10 +35,6 @@ interface SpotPayloads {
 
 const FAILED: UpstreamResult = { ok: false, payload: null };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function extractRows(payload: unknown): readonly unknown[] | null {
   if (!isRecord(payload)) {
     return null;
@@ -56,17 +53,6 @@ function extractRows(payload: unknown): readonly unknown[] | null {
   }
   const rows: readonly unknown[] = values;
   return rows;
-}
-
-function toFiniteNumber(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
 }
 
 /**

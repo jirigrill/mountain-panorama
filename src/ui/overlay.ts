@@ -15,10 +15,13 @@ const CLOCK_REFRESH_MS = 10_000;
 interface OverlayNodes {
   readonly readings: HTMLElement;
   readonly clock: HTMLElement;
+  readonly progress: HTMLElement;
 }
 
-interface RightBlock extends OverlayNodes {
+interface RightBlock {
   readonly element: HTMLElement;
+  readonly readings: HTMLElement;
+  readonly clock: HTMLElement;
 }
 
 /**
@@ -28,6 +31,7 @@ interface RightBlock extends OverlayNodes {
  */
 export function createOverlayRenderer(root: HTMLElement): (state: ViewerState) => void {
   let rendered: OverlayView | null = null;
+  let renderedDwellStartedAtMs: number | null = null;
   let nodes: OverlayNodes | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -54,28 +58,41 @@ export function createOverlayRenderer(root: HTMLElement): (state: ViewerState) =
   return (state) => {
     const next = state.overlay === null ? null : createOverlayView(state.overlay, Date.now());
     const update: OverlayUpdate = planOverlayUpdate(rendered, next);
+    const dwellChanged =
+      renderedDwellStartedAtMs !== null && state.dwellStartedAtMs !== renderedDwellStartedAtMs;
 
     switch (update.kind) {
       case "none":
+        if (dwellChanged && nodes !== null) {
+          restartProgress(nodes.progress);
+        }
+        renderedDwellStartedAtMs = state.dwellStartedAtMs;
         return;
       case "clear":
         stopClock();
         rendered = null;
+        renderedDwellStartedAtMs = null;
         nodes = null;
         root.replaceChildren();
         return;
       case "rebuild":
         mount(update.view);
+        renderedDwellStartedAtMs = state.dwellStartedAtMs;
         return;
       case "refresh":
         if (nodes === null || next === null) {
           if (next !== null) {
             mount(next);
+            renderedDwellStartedAtMs = state.dwellStartedAtMs;
           }
           return;
         }
         applyRefresh(nodes, update.metrics, update.localTime);
+        if (dwellChanged) {
+          restartProgress(nodes.progress);
+        }
         rendered = next;
+        renderedDwellStartedAtMs = state.dwellStartedAtMs;
     }
   };
 }
@@ -90,11 +107,21 @@ function renderOverlay(root: HTMLElement, view: OverlayView): OverlayNodes {
   bar.setAttribute("aria-live", "polite");
   bar.style.setProperty("--dwell-ms", `${String(DWELL_MS)}ms`);
 
+  const progress = renderProgress();
   const right = renderRight(view);
-  bar.append(renderLeft(view), right.element, renderProgress());
+  bar.append(renderLeft(view), right.element, progress);
   root.replaceChildren(scrim, bar);
 
-  return { readings: right.readings, clock: right.clock };
+  return { readings: right.readings, clock: right.clock, progress };
+}
+
+/**
+ * Replaces the fill node so the one-shot `dwell-progress` animation replays
+ * from the start. Called when a fresh dwell begins on the same Spot (no
+ * identity change, so the bar itself is intentionally preserved).
+ */
+function restartProgress(progress: HTMLElement): void {
+  progress.replaceChildren(createProgressFill());
 }
 
 /**
@@ -206,14 +233,17 @@ function renderMetric(metric: OverlayMetricView): HTMLElement {
   return column;
 }
 
+function createProgressFill(): HTMLElement {
+  const progressFill = document.createElement("div");
+  progressFill.className = "overlay-progress-fill";
+  return progressFill;
+}
+
 function renderProgress(): HTMLElement {
   const progress = document.createElement("div");
   progress.className = "overlay-progress";
   progress.setAttribute("aria-hidden", "true");
-
-  const progressFill = document.createElement("div");
-  progressFill.className = "overlay-progress-fill";
-  progress.append(progressFill);
+  progress.append(createProgressFill());
 
   return progress;
 }

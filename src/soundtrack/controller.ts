@@ -164,6 +164,9 @@ export class SoundtrackController {
           this.autoplayBlocked = true;
           if (!this.currentAudible) {
             this.currentTrack = track;
+            // Nothing is audible, so keep retrying on the capped backoff
+            // instead of leaving permanent silence until a user gesture.
+            this.scheduleBlockedRetry();
           }
           this.emitState("blocked");
           return;
@@ -313,6 +316,26 @@ export class SoundtrackController {
     this.preloadNext();
   }
 
+  /**
+   * Retries starting the pending Track while none is audible (e.g. a blocked
+   * crossfade followed by the outgoing Track ending). Each attempt either
+   * resumes playback or re-emits the blocked state for the hint pill.
+   */
+  private scheduleBlockedRetry(): void {
+    if (this.retryTimer !== null) {
+      return;
+    }
+    const delay = backoffFor(SOUNDTRACK_RETRY_BACKOFF_MS, this.retryAttempt);
+    this.retryAttempt = Math.min(this.retryAttempt + 1, SOUNDTRACK_RETRY_BACKOFF_MS.length);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      const track = this.pendingTrack;
+      if (track !== null) {
+        this.beginPlayback(track, 0);
+      }
+    }, delay);
+  }
+
   private clearRetryTimer(): void {
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
@@ -355,11 +378,29 @@ export class SoundtrackController {
   };
 
   private readonly handleEnded = (): void => {
-    if (this.destroyed || this.transitioning || this.pendingTrack !== null) {
+    if (this.destroyed) {
+      return;
+    }
+    if (this.transitioning) {
+      // The outgoing Track is gone while its replacement is still starting. If
+      // that start resolves blocked, beginPlayback arms the capped retry because
+      // nothing remains audible.
+      this.currentAudible = false;
+      this.awaitingTransition = false;
       return;
     }
     this.currentAudible = false;
     this.awaitingTransition = false;
+
+    const pending = this.pendingTrack;
+    if (pending !== null) {
+      // A blocked crossfade left a verified next Track pending while the old
+      // Track kept playing. It has now ended, so start the pending Track
+      // immediately rather than leaving dead air.
+      this.pendingTrack = null;
+      this.beginPlayback(pending, 0);
+      return;
+    }
 
     const track = this.preloadedTrack;
     if (track !== null) {

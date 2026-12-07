@@ -1,4 +1,5 @@
 import type { Conditions, FetchFn } from "../contracts.js";
+import { isRecord, toFiniteNumber } from "./parse.js";
 
 /** Browser-facing conditions endpoint served by the stateless Worker proxy. */
 export const CONDITIONS_ENDPOINT = "/api/conditions";
@@ -20,21 +21,6 @@ export interface ConditionsClientDeps {
 interface PendingRequest {
   readonly promise: Promise<Conditions | null>;
   readonly controller: AbortController;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function toFiniteNumber(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
 }
 
 function toNonEmptyString(value: unknown): string | null {

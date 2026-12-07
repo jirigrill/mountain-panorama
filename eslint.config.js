@@ -31,7 +31,7 @@ const noTestEnvInSrc = {
     },
     messages: {
       forbidden:
-        "Do not branch on process.env.VITEST inside src/. Inject a FetchFn or Rng seam from src/contracts.ts instead.",
+        "Do not branch on process.env.VITEST inside src/. Inject a Clock, Rng, or FetchLike seam from src/contracts.ts instead.",
     },
   },
   create(context) {
@@ -55,7 +55,7 @@ const noTestEnvInSrc = {
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "node_modules/**", ".sandcastle/**"],
+    ignores: ["dist/**", "node_modules/**", "fixtures/**", ".sandcastle/**"],
   },
   {
     linterOptions: {

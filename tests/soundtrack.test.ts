@@ -216,6 +216,57 @@ describe("SoundtrackController", () => {
     expect(controller.getState().status).toBe("playing");
   });
 
+  it("restarts a blocked crossfade candidate when the outgoing Track ends, then self-heals", async () => {
+    vi.useFakeTimers();
+    const { controller, player } = startController();
+
+    player.playCallAt(0).resolve("playing");
+    await flushMicrotasks();
+
+    const preload = player.preloadCallAt(0);
+    preload.resolve();
+    await flushMicrotasks();
+
+    player.emitRemaining(SOUNDTRACK_PRELOAD_LEAD_MS);
+    const transition = player.playCallAt(1);
+    expect(transition.crossfadeMs).toBe(SOUNDTRACK_CROSSFADE_MS);
+    transition.resolve("blocked");
+    await flushMicrotasks();
+
+    // The outgoing Track is still audible, so no retry has started yet.
+    expect(controller.getState()).toMatchObject({ status: "blocked", autoplayBlocked: true });
+    expect(player.playCalls).toHaveLength(2);
+
+    // The outgoing Track ends; the pending Track must not be abandoned.
+    player.emitEnded();
+    await flushMicrotasks();
+    expect(player.playCalls).toHaveLength(3);
+    const immediate = player.playCallAt(2);
+    expect(immediate.track.id).toBe(transition.track.id);
+    expect(immediate.crossfadeMs).toBe(0);
+    immediate.resolve("blocked");
+    await flushMicrotasks();
+
+    // Still blocked: the capped backoff keeps trying instead of going silent.
+    vi.advanceTimersByTime(SOUNDTRACK_RETRY_BACKOFF_MS[0] - 1);
+    await flushMicrotasks();
+    expect(player.playCalls).toHaveLength(3);
+
+    vi.advanceTimersByTime(1);
+    await flushMicrotasks();
+    expect(player.playCalls).toHaveLength(4);
+    const retried = player.playCallAt(3);
+    expect(retried.track.id).toBe(transition.track.id);
+    retried.resolve("playing");
+    await flushMicrotasks();
+
+    expect(controller.getState()).toMatchObject({
+      status: "playing",
+      autoplayBlocked: false,
+      currentTrack: { id: transition.track.id },
+    });
+  });
+
   it("does not discard the verified next Track when the current Track errors mid-playback", async () => {
     const { controller, player } = startController();
 
