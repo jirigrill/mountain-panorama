@@ -6,11 +6,15 @@
 
 ```sh
 pnpm install
+pnpm exec playwright install chromium  # once, for pnpm test:e2e
 pnpm dev       # Vite dev server
 pnpm verify    # typecheck + lint + zero-network unit tests
+pnpm test:e2e  # offline Chromium Playwright smoke suite against vite preview
 pnpm build     # production build in dist/
 pnpm preview   # serve the production build
 ```
+
+`pnpm test:e2e` builds the production bundle, serves it with `vite preview`, and runs a Chromium-only Playwright smoke suite. All HLS playlists/segments, `/api/conditions` responses, and Soundtrack audio are intercepted with local fixtures, so the suite makes zero live internet calls and stays independent of `pnpm verify`.
 
 The SPA boots directly into the first `Spot` from the static 14-Spot Czech mountain HLS `Catalog` and continuously cycles through all of them in region order with a 20-second dwell and ~900 ms crossfades. The full Variant A Czech lower-third `Overlay` shows each `Spot`'s region, Czech-formatted elevation, operator attribution, local Prague time, a `LIVE` badge, and available ČHMÚ `Conditions` — temperature, snow depth, wind, and a localized weather label — using tabular numerals. Missing readings and `null` / `0 cm` summer snow depth are omitted entirely rather than rendered as placeholders.
 
