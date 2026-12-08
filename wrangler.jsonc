@@ -1,0 +1,17 @@
+{
+  // Single Cloudflare Workers project serving the Vite SPA, its self-hosted
+  // Soundtrack assets, and the stateless /api/conditions proxy. Zero secrets.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mountain-panorama",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}
