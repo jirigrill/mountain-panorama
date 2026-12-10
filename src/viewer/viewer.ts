@@ -376,16 +376,8 @@ export class ViewerController {
   }
 
   private storeConditions(spot: Spot, conditions: Conditions): void {
-    this.conditionsCache.delete(spot.id);
-    this.conditionsCache.set(spot.id, { conditions, cachedAtMs: Date.now() });
     // The Catalog is fixed, so the cache can never grow beyond its Spot count.
-    while (this.conditionsCache.size > this.catalog.length) {
-      const oldest = this.conditionsCache.keys().next();
-      if (oldest.done) {
-        break;
-      }
-      this.conditionsCache.delete(oldest.value);
-    }
+    this.conditionsCache.set(spot.id, { conditions, cachedAtMs: Date.now() });
   }
 
   private applyConditions(spot: Spot, conditions: Conditions): void {

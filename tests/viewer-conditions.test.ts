@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { CATALOG } from "../src/catalog.js";
 import type {
   FetchFn,
@@ -9,11 +10,14 @@ import type {
   VideoSlotHandlers,
   ViewerState,
 } from "../src/contracts.js";
+import { fetchSpotConditions } from "../src/viewer/conditions.js";
 import {
+  CONDITIONS_CACHE_TTL_MS,
   CONDITIONS_TIMEOUT_MS,
   DWELL_MS,
   PRELOAD_LEAD_MS,
   ViewerController,
+  createOverlay,
 } from "../src/viewer/viewer.js";
 
 interface FakeSlot {
@@ -106,6 +110,19 @@ function deferredResponse() {
     resolve = next;
   });
   return { promise, resolve };
+}
+
+function rawJsonResponse(payload: unknown): Response {
+  return {
+    ok: true,
+    json: () => Promise.resolve(payload),
+  } as unknown as Response;
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 function createViewer(fetchFn: FetchFn, onState?: (state: ViewerState) => void) {
@@ -333,6 +350,32 @@ describe("ViewerController Conditions pre-fetch", () => {
     viewer.stop();
   });
 
+  it("refetches Conditions after the per-Spot cache TTL expires", async () => {
+    let temperatureC = -1;
+    const { fetchFn, calls } = createConditionsFetch(() => {
+      const body = { temperatureC, fetchedAtMs: Date.now() };
+      temperatureC = -7;
+      return Promise.resolve(conditionsResponse(body));
+    });
+    const { viewer } = createViewer(fetchFn);
+
+    viewer.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-1);
+
+    viewer.stop();
+    await vi.advanceTimersByTimeAsync(CONDITIONS_CACHE_TTL_MS + 1);
+    viewer.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(calls).toHaveLength(2);
+    expect(viewer.getState().conditions?.temperatureC).toBe(-7);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-7);
+
+    viewer.stop();
+  });
+
   it("drops a late Conditions response after the viewer stops", async () => {
     const pending = deferredResponse();
     const { fetchFn } = createConditionsFetch(() => pending.promise);
@@ -354,5 +397,109 @@ describe("ViewerController Conditions pre-fetch", () => {
 
     expect(observed.getState().conditions).toBeNull();
     expect(states).toHaveLength(1);
+  });
+
+  it("never throws or invents metrics for arbitrary /api/conditions payloads", async () => {
+    const scalarArb = fc.oneof(
+      fc.double({ min: -100, max: 100, noNaN: true, noDefaultInfinity: true }),
+      fc.integer(),
+      fc.constantFrom(
+        null,
+        undefined,
+        "",
+        " ",
+        "12,5",
+        "abc",
+        true,
+        false,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+        [],
+        {},
+      ),
+    );
+    const envelopeArb = fc.record(
+      {
+        fetchedAtMs: scalarArb,
+        temperatureC: scalarArb,
+        snowDepthCm: scalarArb,
+        windSpeedMs: scalarArb,
+        wind: scalarArb,
+        weatherCondition: scalarArb,
+      },
+      { requiredKeys: [] },
+    );
+    const fieldNameArb = fc.constantFrom(
+      "fetchedAtMs",
+      "temperatureC",
+      "snowDepthCm",
+      "windSpeedMs",
+      "wind",
+      "weatherCondition",
+    );
+    const payloadArb = fc.oneof(
+      fc.jsonValue(),
+      envelopeArb,
+      fc.dictionary(fieldNameArb, scalarArb),
+    );
+
+    await fc.assert(
+      fc.asyncProperty(payloadArb, async (payload) => {
+        const spot = spotAt(0);
+        const conditions = await fetchSpotConditions(
+          spot,
+          () => Promise.resolve(rawJsonResponse(payload)),
+          new AbortController().signal,
+        );
+
+        if (conditions !== null) {
+          expect(Number.isFinite(conditions.fetchedAtMs)).toBe(true);
+          for (const metric of [
+            conditions.temperatureC,
+            conditions.snowDepthCm,
+            conditions.windSpeedMs,
+          ]) {
+            if (metric !== undefined) {
+              expect(Number.isFinite(metric)).toBe(true);
+            }
+          }
+          for (const label of [conditions.wind, conditions.weatherCondition]) {
+            if (label !== undefined) {
+              expect(label.trim()).not.toBe("");
+            }
+          }
+        }
+
+        const raw = recordOf(payload);
+        const rawTemperature = raw.temperatureC;
+        const rawSnow = raw.snowDepthCm;
+        const rawWind = raw.wind;
+        const rawWeather = raw.weatherCondition;
+        const overlay = createOverlay(spot, conditions, 0);
+
+        expect(overlay.temperatureC).toBe(
+          typeof rawTemperature === "number" && Number.isFinite(rawTemperature)
+            ? rawTemperature
+            : undefined,
+        );
+        expect(overlay.snowDepthCm).toBe(
+          typeof rawSnow === "number" && Number.isFinite(rawSnow) && rawSnow > 0
+            ? rawSnow
+            : undefined,
+        );
+        expect(overlay.wind).toBe(
+          typeof rawWind === "string" && rawWind.trim() !== ""
+            ? rawWind
+            : undefined,
+        );
+        expect(overlay.weatherCondition).toBe(
+          typeof rawWeather === "string" && rawWeather.trim() !== ""
+            ? rawWeather
+            : undefined,
+        );
+      }),
+      { seed: 42, numRuns: 100 },
+    );
   });
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fc from "fast-check";
 import { CATALOG } from "../src/catalog.js";
 import type { Spot } from "../src/contracts.js";
 import {
@@ -37,6 +38,68 @@ describe("Czech Overlay formatting", () => {
   it("formats Prague local time on a 24-hour clock", () => {
     expect(formatLocalTime(Date.parse("2026-12-10T21:00:00Z"))).toBe("22:00");
     expect(formatLocalTime(Date.parse("2026-06-10T21:00:00Z"))).toBe("23:00");
+  });
+});
+
+describe("Czech format properties", () => {
+  it("keeps metric and local-time shapes for arbitrary finite inputs", () => {
+    const pragueMoments = fc.oneof(
+      fc.date({
+        min: new Date("2020-01-01T00:00:00Z"),
+        max: new Date("2030-12-31T23:59:59Z"),
+        noInvalidDate: true,
+      }),
+      fc.constantFrom(
+        new Date("2026-03-29T00:59:00Z"),
+        new Date("2026-03-29T01:00:00Z"),
+        new Date("2026-10-25T00:59:00Z"),
+        new Date("2026-10-25T01:00:00Z"),
+        new Date("2026-12-10T23:00:00Z"),
+      ),
+    );
+
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.double({
+            min: -1000,
+            max: 1000,
+            noNaN: true,
+            noDefaultInfinity: true,
+          }),
+          fc.constantFrom(-0.04, 0.04, -0.05, 0.05),
+        ),
+        fc.double({
+          min: 0,
+          max: 20_000,
+          noNaN: true,
+          noDefaultInfinity: true,
+        }),
+        fc.oneof(
+          fc.integer({ min: 0, max: 1000 }),
+          fc
+            .double({
+              min: 0.1,
+              max: 1000,
+              noNaN: true,
+              noDefaultInfinity: true,
+            })
+            .map((value) => Math.round(value * 10) / 10),
+        ),
+        pragueMoments,
+        (temperatureC, elevationMeters, snowDepthCm, moment) => {
+          expect(formatTemperatureC(temperatureC)).toMatch(
+            /^[+-]?\d+,\d °C$/,
+          );
+          expect(formatElevationMeters(elevationMeters)).toMatch(
+            /^\d{1,3}( \d{3})* m n\. m\.$/,
+          );
+          expect(formatSnowDepthCm(snowDepthCm)).toMatch(/^\d+(,\d)? cm$/);
+          expect(formatLocalTime(moment.getTime())).toMatch(/^\d{2}:\d{2}$/);
+        },
+      ),
+      { seed: 42, numRuns: 100 },
+    );
   });
 });
 
