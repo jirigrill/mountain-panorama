@@ -17,10 +17,31 @@ function fixture(name: string): string {
   return readFileSync(new URL(name, FIXTURES), "utf8");
 }
 
+/** Shift a recorded fixture so its newest row lands at the given instant. */
+function freshFixture(name: string, newestAtMs: number): Response {
+  const payload = JSON.parse(fixture(name)) as {
+    data: { data: { values: unknown[][] } };
+  };
+  const timestamps = payload.data.data.values
+    .map((row) => (typeof row[2] === "string" ? Date.parse(row[2]) : Number.NaN))
+    .filter((value) => !Number.isNaN(value));
+  const shiftMs = newestAtMs - Math.max(...timestamps);
+  for (const row of payload.data.data.values) {
+    if (typeof row[2] === "string") {
+      row[2] = new Date(Date.parse(row[2]) + shiftMs).toISOString();
+    }
+  }
+  return new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
 const PRADED_WEATHER_STATION = "0-203-0-11735";
 const PRADED_SNOW_STATION = "0-203-0-20201004002";
 const WRONG_STATION = "0-203-0-99999";
 const ELEMENTS = ["T", "F", "Fprum", "SCEa", "ww", "X"] as const;
+const TEN_MINUTE_MAX_AGE_MS = 30 * 60_000;
 const DOCUMENTED_CONDITIONS = new Set([
   "Jasno",
   "Polojasno",
@@ -70,7 +91,7 @@ function latestRawValue(
   payload: unknown,
   stationId: string,
   element: string,
-): unknown {
+): { observedAtMs: number; rawValue: unknown } | undefined {
   const root = payload as
     | { data?: { data?: { values?: unknown } } }
     | null;
@@ -104,15 +125,23 @@ function latestRawValue(
       latest = { observedAtMs, rawValue };
     }
   }
-  return latest?.rawValue;
+  return latest;
 }
 
 function expectedMetric(
   payload: unknown,
   stationId: string,
   element: string,
+  maxAgeMs: number,
 ): number | undefined {
-  const value = latestRawValue(payload, stationId, element);
+  const latest = latestRawValue(payload, stationId, element);
+  if (
+    latest === undefined ||
+    RECORDED_AT.getTime() - latest.observedAtMs > maxAgeMs
+  ) {
+    return undefined;
+  }
+  const value = latest.rawValue;
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : undefined;
   }
@@ -211,6 +240,8 @@ describe("handleApiRequest /api/conditions", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("application/json");
     expect(response.headers.get("cache-control")).toContain("public");
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("cache-control")).toContain("max-age=600");
     expect(response.headers.get("cache-control")).toContain("s-maxage=600");
     expect(body).toEqual({
@@ -243,6 +274,19 @@ describe("handleApiRequest /api/conditions", () => {
       fetchedAtMs: RECORDED_AT.getTime(),
     });
     expect(body).not.toHaveProperty("snowDepthCm");
+  });
+
+  it("omits stale 10-minute observations while keeping fresh hourly conditions", async () => {
+    const staleNowMs = RECORDED_AT.getTime() + 31 * 60_000;
+    vi.setSystemTime(new Date(staleNowMs));
+    const { fetch } = createFixtureFetch();
+
+    const { body } = await getConditions("praded-vysilac", fetch);
+
+    expect(body).toEqual({
+      weatherCondition: "Sněžení",
+      fetchedAtMs: staleNowMs,
+    });
   });
 
   it("degrades to a partial Conditions response when one upstream file fails", async () => {
@@ -289,6 +333,29 @@ describe("handleApiRequest /api/conditions", () => {
 
     expect(response.status).toBe(200);
     expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+  });
+
+  it("cancels non-ok upstream response bodies without reading them", async () => {
+    const upstreamResponses: Response[] = [];
+    const { fetch } = createFixtureFetch({
+      override: (url) => {
+        const fallback = url.endsWith("-20261209.json");
+        const response = new Response(
+          fallback ? "upstream down" : fixture("upstream-404.html"),
+          { status: fallback ? 503 : 404 },
+        );
+        upstreamResponses.push(response);
+        return response;
+      },
+    });
+
+    const { response } = await getConditions("lysa-hora-rokytnice", fetch);
+
+    expect(response.status).toBe(200);
+    expect(upstreamResponses).toHaveLength(6);
+    for (const upstream of upstreamResponses) {
+      expect(upstream.bodyUsed).toBe(true);
+    }
   });
 
   it("rejects an unknown Spot with a clean 4xx response and no upstream call", async () => {
@@ -359,6 +426,60 @@ describe("handleApiRequest /api/conditions", () => {
     });
   });
 
+  it("rejects a mismatched station WSI pair with a clean 4xx response", async () => {
+    const { fetch, calls } = createFixtureFetch();
+
+    const response = await handleApiRequest(
+      new Request(
+        `${CONDITIONS_URL}?weatherStationId=0-203-0-10501021001&snowStationId=0-203-0-11640`,
+      ),
+      { fetch },
+    );
+
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "unknown_station_pair",
+    });
+  });
+
+  it("rejects a lone station WSI with a clean 4xx response", async () => {
+    const { fetch, calls } = createFixtureFetch();
+
+    const response = await handleApiRequest(
+      new Request(`${CONDITIONS_URL}?weatherStationId=0-203-0-11640`),
+      { fetch },
+    );
+
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "missing_station_pair",
+    });
+  });
+
+  it("resolves a station pair sharing a weather WSI with earlier Catalog entries", async () => {
+    const { fetch, calls } = createFixtureFetch();
+
+    const response = await handleApiRequest(
+      new Request(
+        `${CONDITIONS_URL}?weatherStationId=0-203-0-11420&snowStationId=0-203-0-11302058001`,
+      ),
+      { fetch },
+    );
+
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.url)).toEqual(
+      expect.arrayContaining([
+        "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-11420-20261210.json",
+        "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-11302058001-20261210.json",
+      ]),
+    );
+    expect(calls.some((call) => call.url.includes("0-203-0-11430"))).toBe(
+      false,
+    );
+  });
+
   it("returns 405 with an Allow header for unsupported methods", async () => {
     const { fetch, calls } = createFixtureFetch();
 
@@ -403,6 +524,36 @@ describe("handleApiRequest /api/conditions", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("shares one timeout budget across the previous-day fallback", async () => {
+    const fallbackFetch: FetchFn = (input, init) => {
+      const url =
+        input instanceof Request
+          ? input.url
+          : input instanceof URL
+            ? input.href
+            : input;
+      if (url.endsWith("-20261210.json")) {
+        return Promise.resolve(
+          new Response(fixture("upstream-404.html"), { status: 404 }),
+        );
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    };
+
+    const startedAt = Date.now();
+    const pending = getConditions("lysa-hora-rokytnice", fallbackFetch);
+    await vi.advanceTimersByTimeAsync(8_000);
+    const { response, body } = await pending;
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(8_000);
+  });
+
   it("aborts a stalled upstream response body after the timeout and returns empty Conditions", async () => {
     const stalledBodyFetch: FetchFn = (input, init) => {
       const url =
@@ -443,10 +594,24 @@ describe("handleApiRequest /api/conditions", () => {
   it("falls back to the previous Prague day across the midnight rollover", async () => {
     vi.setSystemTime(new Date("2026-12-10T23:30:00Z"));
     const { fetch, calls } = createFixtureFetch({
-      override: (url) =>
-        url.endsWith("-20261211.json")
-          ? new Response(fixture("upstream-404.html"), { status: 404 })
-          : undefined,
+      override: (url) => {
+        if (url.endsWith("-20261211.json")) {
+          return new Response(fixture("upstream-404.html"), { status: 404 });
+        }
+        const match = /\/data\/(10m|1h)-(.+)-20261210\.json$/.exec(url);
+        if (match === null) {
+          return undefined;
+        }
+        const kind = match[1];
+        const station = match[2];
+        if (kind === undefined || station === undefined) {
+          return undefined;
+        }
+        return freshFixture(
+          `${kind}-${station}-20261210.json`,
+          new Date("2026-12-10T23:25:00Z").getTime(),
+        );
+      },
     });
 
     const { response, body } = await getConditions("lysa-hora-rokytnice", fetch);
@@ -639,13 +804,34 @@ describe("handleApiRequest /api/conditions", () => {
             payload,
             PRADED_WEATHER_STATION,
             "T",
+            TEN_MINUTE_MAX_AGE_MS,
           );
           const wind =
-            expectedMetric(payload, PRADED_WEATHER_STATION, "F") ??
-            expectedMetric(payload, PRADED_WEATHER_STATION, "Fprum");
+            expectedMetric(
+              payload,
+              PRADED_WEATHER_STATION,
+              "F",
+              TEN_MINUTE_MAX_AGE_MS,
+            ) ??
+            expectedMetric(
+              payload,
+              PRADED_WEATHER_STATION,
+              "Fprum",
+              TEN_MINUTE_MAX_AGE_MS,
+            );
           const snow =
-            expectedMetric(payload, PRADED_SNOW_STATION, "SCEa") ??
-            expectedMetric(payload, PRADED_WEATHER_STATION, "SCEa");
+            expectedMetric(
+              payload,
+              PRADED_SNOW_STATION,
+              "SCEa",
+              TEN_MINUTE_MAX_AGE_MS,
+            ) ??
+            expectedMetric(
+              payload,
+              PRADED_WEATHER_STATION,
+              "SCEa",
+              TEN_MINUTE_MAX_AGE_MS,
+            );
 
           expect(body.temperatureC).toBe(temperature);
           expect(body.windSpeedMs).toBe(wind);

@@ -9,6 +9,7 @@ import {
   pragueDateStamp,
   previousDateStamp,
   type ChmiFileKind,
+  type ChmiObservation,
 } from "./chmi.js";
 
 export interface ApiDeps {
@@ -19,6 +20,12 @@ const CONDITIONS_PATH = "/api/conditions";
 const CACHE_CONTROL = "public, max-age=600, s-maxage=600, stale-while-revalidate=60";
 const NO_STORE = "no-store";
 const UPSTREAM_TIMEOUT_MS = 8_000;
+
+/** Observations older than a few upstream update cycles are treated as missing. */
+const MAX_OBSERVATION_AGE_MS: Readonly<Record<ChmiFileKind, number>> = {
+  "10m": 30 * 60_000,
+  "1h": 2 * 60 * 60_000,
+};
 
 /**
  * Stateless Web Fetch handler for the ČHMÚ Open Data Conditions proxy.
@@ -104,6 +111,7 @@ function resolveSpot(params: URLSearchParams): SpotResolution {
 async function fetchConditions(spot: Spot, fetchFn: FetchFn): Promise<Conditions> {
   const nowMs = Date.now();
   const dateStamp = pragueDateStamp(nowMs);
+  const deadline = nowMs + UPSTREAM_TIMEOUT_MS;
   const weatherStationId = spot.weatherStationId;
   const snowStationId = spot.snowStationId;
 
@@ -111,19 +119,31 @@ async function fetchConditions(spot: Spot, fetchFn: FetchFn): Promise<Conditions
   for (const stationId of new Set([weatherStationId, snowStationId])) {
     tenMinuteRequests.set(
       stationId,
-      fetchChmiFile("10m", stationId, dateStamp, fetchFn),
+      fetchChmiFile("10m", stationId, dateStamp, fetchFn, deadline),
     );
   }
 
   const [weatherPayload, snowPayload, synopticPayload] = await Promise.all([
-    tenMinuteRequests.get(weatherStationId) ?? Promise.resolve(null),
-    tenMinuteRequests.get(snowStationId) ?? Promise.resolve(null),
-    fetchChmiFile("1h", weatherStationId, dateStamp, fetchFn),
+    tenMinuteRequests.get(weatherStationId),
+    tenMinuteRequests.get(snowStationId),
+    fetchChmiFile("1h", weatherStationId, dateStamp, fetchFn, deadline),
   ]);
 
-  const weather = parseChmiObservations(weatherPayload, weatherStationId);
-  const snow = parseChmiObservations(snowPayload, snowStationId);
-  const synoptic = parseChmiObservations(synopticPayload, weatherStationId);
+  const weather = freshObservations(
+    parseChmiObservations(weatherPayload, weatherStationId),
+    "10m",
+    nowMs,
+  );
+  const snow = freshObservations(
+    parseChmiObservations(snowPayload, snowStationId),
+    "10m",
+    nowMs,
+  );
+  const synoptic = freshObservations(
+    parseChmiObservations(synopticPayload, weatherStationId),
+    "1h",
+    nowMs,
+  );
 
   const conditions: Conditions = { fetchedAtMs: nowMs };
   const temperature = latestObservation(weather, ["T"]);
@@ -151,42 +171,72 @@ async function fetchConditions(spot: Spot, fetchFn: FetchFn): Promise<Conditions
   return conditions;
 }
 
+function freshObservations(
+  observations: ReadonlyMap<string, ChmiObservation>,
+  kind: ChmiFileKind,
+  nowMs: number,
+): ReadonlyMap<string, ChmiObservation> {
+  const fresh = new Map<string, ChmiObservation>();
+  for (const [element, observation] of observations) {
+    if (nowMs - observation.observedAtMs <= MAX_OBSERVATION_AGE_MS[kind]) {
+      fresh.set(element, observation);
+    }
+  }
+  return fresh;
+}
+
+type ChmiFetchResult =
+  | { status: "ok"; payload: unknown }
+  | { status: "not_found" }
+  | { status: "error" };
+
 async function fetchChmiFile(
   kind: ChmiFileKind,
   stationId: string,
   dateStamp: string,
   fetchFn: FetchFn,
+  deadline: number,
 ): Promise<unknown> {
   const current = await fetchChmiJson(
     chmiDataUrl(kind, stationId, dateStamp),
     fetchFn,
+    deadline,
   );
-  if (current !== null) {
-    return current;
+  if (current.status === "ok") {
+    return current.payload;
   }
-  return fetchChmiJson(
+  if (current.status !== "not_found") {
+    return null;
+  }
+  const previous = await fetchChmiJson(
     chmiDataUrl(kind, stationId, previousDateStamp(dateStamp)),
     fetchFn,
+    deadline,
   );
+  return previous.status === "ok" ? previous.payload : null;
 }
 
 async function fetchChmiJson(
   url: string,
   fetchFn: FetchFn,
-): Promise<unknown> {
+  deadline: number,
+): Promise<ChmiFetchResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
-  }, UPSTREAM_TIMEOUT_MS);
+  }, Math.max(0, deadline - Date.now()));
 
   try {
     const response = await fetchFn(url, { signal: controller.signal });
     if (!response.ok) {
-      return null;
+      void response.body?.cancel().catch((error: unknown) => error);
+      return {
+        status: response.status === 404 ? "not_found" : "error",
+      };
     }
-    return (await response.json()) as unknown;
+    return { status: "ok", payload: (await response.json()) as unknown };
   } catch {
-    return null;
+    return { status: "error" };
   } finally {
     clearTimeout(timer);
   }
