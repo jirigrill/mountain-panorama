@@ -1,32 +1,21 @@
 # Mountain Panorama — Agent Guide
 
-Offline-first TypeScript mountain webcam & ambient audio viewer (ČT Sport Panorama style).
+Offline-first TypeScript Czech mountain panorama & ambient audio viewer (ČT Sport Panorama style).
 
 ## Verification
-- Run `pnpm verify` (`pnpm typecheck && pnpm lint && pnpm test`) before finishing any change.
-- Keep verification fast (<5s) and 100% zero-network.
+- Run `pnpm verify` before finishing any change; keep it fast (<5s) and 100% zero-network.
 
 ## Non-Inferable Invariants
-- Inject `FetchLike`, `Clock`, `Rng`, and `ImageDecoder` seams from `src/contracts.ts`—never call global `fetch`, `Date.now`, or `Math.random` in domain modules.
-- Never branch on `process.env.VITEST` or `NODE_ENV === "test"` inside `src/`.
-- Never swallow errors in silent `catch` blocks or weaken types with `as any`, `@ts-ignore`, or `eslint-disable`.
-- Do not modify `package.json` scripts, `tsconfig.json`, `eslint.config.js`, or `vitest.config.ts` during feature/bugfix tasks.
+- Inject dependency seams from `src/contracts.ts` into domain modules rather than calling ambient I/O or randomness directly.
+- Browser/Playwright end-to-end tests live under `tests/e2e/` and run separately from offline `pnpm verify`.
 
 ## Key Pointers
-- [GLOSSARY.md](./GLOSSARY.md) — domain vocabulary (`Webcam`, `Frame`, `Bright/Dark Frame`, `Overlay`).
-- `src/contracts.ts` — shared dependency seams and types.
-- `tests/smoke.test.ts` — deterministic fixture-backed unit tests.
+- [GLOSSARY.md](./GLOSSARY.md) — canonical domain vocabulary (`Spot`, `Catalog`, `VideoFeed`, `StreamHealth`, `Conditions`, `Overlay`, `Soundtrack`, `Track`).
+- [CODING_STANDARDS.md](./CODING_STANDARDS.md) — engineering standards and property-based testing rules.
+- `src/contracts.ts` — shared domain types and dependency seams.
+- `tests/e2e/` — Playwright end-to-end tests.
 
 ## Agent skills
-
-### Issue tracker
-
-Issues and specs are tracked in GitHub Issues (`jirigrill/mountain-panorama`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default five canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+- **Issue tracker:** GitHub Issues (`jirigrill/mountain-panorama`) via `gh` CLI — see `docs/agents/issue-tracker.md`.
+- **Triage labels:** `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix` — see `docs/agents/triage-labels.md`.
+- **Domain docs:** `GLOSSARY.md` and `docs/adr/` — see `docs/agents/domain.md`.
