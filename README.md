@@ -6,9 +6,9 @@
 
 ```bash
 pnpm install
-pnpm dev       # Vite dev server with zero-config first-Spot autoplay
-pnpm build     # Production SPA build
-pnpm preview   # Preview the production build
+pnpm exec vite       # Vite dev server with zero-config first-Spot autoplay
+pnpm exec vite build # Production SPA build
+pnpm exec vite preview # Preview the production build
 pnpm verify    # Offline typecheck + lint + test (<5s, zero network)
 ```
 

@@ -103,7 +103,7 @@ const noTestEnvInSrc = {
     },
     messages: {
       forbidden:
-        "Do not branch on process.env.VITEST inside src/. Inject an Rng or FetchFn seam from src/contracts.ts instead.",
+        "Do not branch on process.env.VITEST inside src/. Inject a Clock, Rng, or FetchLike seam from src/contracts.ts instead.",
     },
   },
   create(context) {
