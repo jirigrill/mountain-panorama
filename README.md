@@ -1,6 +1,15 @@
 # Mountain Panorama
 
-ČT Sport *Panorama*-style web application streaming Czech & global mountain webcams with royalty-free ambient music.
+ČT Sport *Panorama*-style web application streaming live Czech mountain panoramas with ambient background music.
 
-- **Role:** First customer target repository for `~/Developer/software-factory`
-- **Status:** Initialized; awaiting Module 0 (contract-first v0 skeleton).
+## Development
+
+```bash
+pnpm install
+pnpm dev       # Vite dev server with zero-config first-Spot autoplay
+pnpm build     # Production SPA build
+pnpm preview   # Preview the production build
+pnpm verify    # Offline typecheck + lint + test (<5s, zero network)
+```
+
+The v1 Catalog lives in `src/catalog.ts` and contains 14 verified `ACAO: *` Czech mountain HLS `Spot`s across Krkonoše, Krušné hory, Jeseníky, and Beskydy.
