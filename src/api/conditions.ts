@@ -18,6 +18,7 @@ export interface ApiDeps {
 const CONDITIONS_PATH = "/api/conditions";
 const CACHE_CONTROL = "public, max-age=600, s-maxage=600, stale-while-revalidate=60";
 const NO_STORE = "no-store";
+const UPSTREAM_TIMEOUT_MS = 8_000;
 
 /**
  * Stateless Web Fetch handler for the ČHMÚ Open Data Conditions proxy.
@@ -173,11 +174,18 @@ async function fetchChmiJson(
   url: string,
   fetchFn: FetchFn,
 ): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, UPSTREAM_TIMEOUT_MS);
+
   let response: Response;
   try {
-    response = await fetchFn(url);
+    response = await fetchFn(url, { signal: controller.signal });
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 
   if (!response.ok) {
