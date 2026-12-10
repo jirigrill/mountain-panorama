@@ -1,9 +1,21 @@
 import type { Overlay } from "../contracts.js";
+import {
+  formatElevationMeters,
+  formatSnowDepthCm,
+  formatTemperatureC,
+} from "../format.js";
+
+interface OverlayMetric {
+  label: string;
+  value: string;
+  variant?: "default" | "small" | "cold" | "warm" | "snow";
+}
 
 /**
- * Minimal Variant A Czech lower-third: frosted dark-glass plate with an
- * alpine-blue accent stripe, uppercase region kicker, Spot name, LIVE badge,
- * and a 2 px dwell-progress hairline along the bottom edge.
+ * Full Variant A Czech lower-third: frosted dark-glass plate with an
+ * alpine-blue accent stripe, uppercase region/elevation kicker, Spot name and
+ * optional operator, available Conditions metrics, local time, LIVE badge, and
+ * a 2 px dwell-progress hairline along the bottom edge.
  */
 export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void {
   root.replaceChildren();
@@ -18,19 +30,11 @@ export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void 
   bar.className = "lower-third";
   bar.setAttribute("aria-label", `${overlay.name}, ${overlay.region}`);
 
-  const identity = document.createElement("div");
-  identity.className = "lower-third-identity";
-
-  const region = document.createElement("div");
-  region.className = "lower-third-region";
-  region.textContent = overlay.region;
-
-  const name = document.createElement("h1");
-  name.className = "lower-third-name";
-  name.textContent = overlay.name;
-
-  identity.append(region, name);
-  bar.append(identity, createLiveBadge(overlay.feedType), createDwellProgress());
+  bar.append(
+    createIdentity(overlay),
+    createRightSection(overlay),
+    createDwellProgress(),
+  );
   root.append(scrim, bar);
 }
 
@@ -42,6 +46,133 @@ export function renderDwellProgress(root: HTMLElement, progress: number): void {
   }
   const clamped = Math.min(1, Math.max(0, progress));
   fill.style.width = `${String(Math.round(clamped * 100))}%`;
+}
+
+function createIdentity(overlay: Overlay): HTMLElement {
+  const identity = document.createElement("div");
+  identity.className = "lower-third-identity";
+
+  const kicker = document.createElement("div");
+  kicker.className = "lower-third-kicker";
+
+  const region = document.createElement("span");
+  region.className = "lower-third-region";
+  region.textContent = overlay.region;
+  kicker.append(region);
+
+  if (overlay.elevationMeters !== undefined) {
+    const elevation = document.createElement("span");
+    elevation.className = "lower-third-elevation";
+    elevation.textContent = `· ${formatElevationMeters(overlay.elevationMeters)}`;
+    kicker.append(elevation);
+  }
+
+  const name = document.createElement("h1");
+  name.className = "lower-third-name";
+  name.textContent = overlay.name;
+
+  identity.append(kicker, name);
+
+  if (overlay.operator !== undefined) {
+    const operator = document.createElement("div");
+    operator.className = "lower-third-operator";
+    operator.textContent = overlay.operator;
+    identity.append(operator);
+  }
+
+  return identity;
+}
+
+function createRightSection(overlay: Overlay): HTMLElement {
+  const right = document.createElement("div");
+  right.className = "lower-third-right";
+
+  const metrics = collectMetrics(overlay);
+  if (metrics.length > 0) {
+    const columns = document.createElement("div");
+    columns.className = "lower-third-metrics";
+    for (const metric of metrics) {
+      columns.append(createMetric(metric));
+    }
+    right.append(columns);
+
+    if (overlay.localTime !== undefined) {
+      right.append(createDivider());
+    }
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "lower-third-meta";
+
+  if (overlay.localTime !== undefined) {
+    const time = document.createElement("div");
+    time.className = "lower-third-time tabular-nums";
+    time.textContent = overlay.localTime;
+    meta.append(time);
+  }
+
+  meta.append(createLiveBadge(overlay.feedType));
+  right.append(meta);
+  return right;
+}
+
+/** Maps only genuinely available Conditions, never placeholder metrics. */
+function collectMetrics(overlay: Overlay): OverlayMetric[] {
+  const metrics: OverlayMetric[] = [];
+
+  if (overlay.temperatureC !== undefined) {
+    metrics.push({
+      label: "Teplota",
+      value: formatTemperatureC(overlay.temperatureC),
+      variant: overlay.temperatureC <= 0 ? "cold" : "warm",
+    });
+  }
+  if (overlay.snowDepthCm !== undefined && overlay.snowDepthCm > 0) {
+    metrics.push({
+      label: "Sníh",
+      value: formatSnowDepthCm(overlay.snowDepthCm),
+      variant: "snow",
+    });
+  }
+  if (overlay.wind !== undefined) {
+    metrics.push({
+      label: "Vítr",
+      value: overlay.wind,
+      variant: "small",
+    });
+  }
+  if (overlay.weatherCondition !== undefined) {
+    metrics.push({
+      label: "Počasí",
+      value: overlay.weatherCondition,
+      variant: "small",
+    });
+  }
+
+  return metrics;
+}
+
+function createMetric(metric: OverlayMetric): HTMLElement {
+  const column = document.createElement("div");
+  column.className = "lower-third-metric";
+
+  const label = document.createElement("span");
+  label.className = "lower-third-metric-label";
+  label.textContent = metric.label;
+
+  const value = document.createElement("span");
+  value.className = `lower-third-metric-value tabular-nums ${metric.variant ?? "default"}`;
+  value.textContent = metric.value;
+
+  column.append(label, value);
+  return column;
+}
+
+function createDivider(): HTMLElement {
+  const divider = document.createElement("div");
+  divider.className = "lower-third-divider";
+  divider.setAttribute("aria-hidden", "true");
+  return divider;
 }
 
 function createDwellProgress(): HTMLElement {

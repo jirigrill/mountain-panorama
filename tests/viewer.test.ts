@@ -79,6 +79,7 @@ function createViewer(onState?: (state: ViewerState) => void) {
   const viewer = new ViewerController({
     catalog: CATALOG,
     slots: fake.factory,
+    fetch: () => Promise.resolve(new Response("{}", { status: 503 })),
     ...(onState ? { onState } : {}),
   });
   return { fake, viewer };
@@ -116,11 +117,14 @@ describe("ViewerController", () => {
     const spot = firstSpot();
 
     expect(initial.spot).toBe(spot);
-    expect(initial.overlay).toEqual({
+    expect(initial.overlay).toMatchObject({
       name: spot.name,
       region: spot.region,
       feedType: "live",
+      elevationMeters: spot.elevationMeters,
+      operator: spot.operator,
     });
+    expect(initial.overlay?.localTime).toMatch(/^[0-9]{2}:[0-9]{2}$/);
     expect(initial.streamHealth).toBe("unavailable");
     expect(initial.conditions).toBeNull();
     expect(initial.dwellProgress).toBe(0);

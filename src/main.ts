@@ -17,6 +17,7 @@ let renderedOverlay: Overlay | null | undefined;
 const viewer = new ViewerController({
   catalog: CATALOG,
   slots: new HlsVideoSlotFactory(stage),
+  fetch,
   onState: (state) => {
     if (state.overlay !== renderedOverlay) {
       renderedOverlay = state.overlay;
