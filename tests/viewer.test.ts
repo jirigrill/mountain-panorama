@@ -58,7 +58,7 @@ describe("ViewerController", () => {
       region: firstSpot.region,
       feedType: "live",
     });
-    expect(initial.streamHealth).toBe("live");
+    expect(initial.streamHealth).toBe("unavailable");
     expect(initial.conditions).toBeNull();
     expect(states).toEqual([initial]);
     expect(fake.loadedFeed()).toEqual(firstSpot.feed);

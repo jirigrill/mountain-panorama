@@ -63,7 +63,7 @@ export class ViewerController {
     this.emit({
       spot,
       overlay: createOverlay(spot),
-      streamHealth: "live",
+      streamHealth: "unavailable",
       conditions: null,
     });
 
