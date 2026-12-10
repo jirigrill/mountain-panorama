@@ -38,6 +38,27 @@ export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void 
   root.append(scrim, bar);
 }
 
+/** Calm centered Czech status screen for a total video-feed or network outage. */
+export function renderTotalOutage(root: HTMLElement): void {
+  root.replaceChildren();
+
+  const screen = document.createElement("section");
+  screen.className = "outage-screen";
+  screen.setAttribute("role", "status");
+  screen.setAttribute("aria-live", "polite");
+
+  const spinner = document.createElement("div");
+  spinner.className = "outage-spinner";
+  spinner.setAttribute("aria-hidden", "true");
+
+  const message = document.createElement("p");
+  message.className = "outage-message";
+  message.textContent = "Připojování ke kamerám z hor…";
+
+  screen.append(spinner, message);
+  root.append(screen);
+}
+
 /** Updates the bottom hairline without rebuilding the lower-third DOM. */
 export function renderDwellProgress(root: HTMLElement, progress: number): void {
   const fill = root.querySelector<HTMLElement>(".lower-third-progress-fill");

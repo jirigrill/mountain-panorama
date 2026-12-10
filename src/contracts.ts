@@ -60,6 +60,8 @@ export interface ViewerState {
   conditions: Conditions | null;
   /** Fraction of the current 20 s dwell that has elapsed, from 0 to 1. */
   dwellProgress: number;
+  /** True while every Spot is unavailable or the network is offline. */
+  totalOutage: boolean;
 }
 
 export interface VideoSlotHandlers {

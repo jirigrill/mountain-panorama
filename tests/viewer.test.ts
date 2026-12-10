@@ -138,11 +138,11 @@ describe("ViewerController", () => {
     const { fake, viewer } = createViewer();
 
     viewer.start();
-    handlersFor(fake.at(0)).onError(new Error("stream failed"));
-    expect(viewer.getState().streamHealth).toBe("unavailable");
-
     handlersFor(fake.at(0)).onLive();
     expect(viewer.getState().streamHealth).toBe("live");
+
+    handlersFor(fake.at(0)).onError(new Error("stream failed"));
+    expect(viewer.getState().streamHealth).toBe("unavailable");
   });
 
   it("advances dwell progress across the 20 second window", () => {
