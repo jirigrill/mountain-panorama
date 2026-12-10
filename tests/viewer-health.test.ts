@@ -213,6 +213,57 @@ describe("ViewerController StreamHealth timeouts", () => {
     expect(fake.at(1).active).toBe(true);
   });
 
+  it("fails and replaces a standby Spot that confirms live then stalls without recovering", () => {
+    const catalog: Catalog = [spotAt(CATALOG, 0), spotAt(CATALOG, 1), spotAt(CATALOG, 2)];
+    const { fake, viewer } = createViewer(catalog);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
+    handlersFor(fake.at(1)).onLive();
+    handlersFor(fake.at(1)).onStall();
+
+    vi.advanceTimersByTime(STALL_TIMEOUT_MS);
+
+    expect(fake.at(1).destroyed).toBe(true);
+    expect(fake.latest().feed).toEqual(spotAt(catalog, 2).feed);
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
+    expect(viewer.getState().streamHealth).toBe("live");
+
+    handlersFor(fake.latest()).onLive();
+    vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 2));
+    expect(viewer.getState().streamHealth).toBe("live");
+
+    viewer.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("enters total outage when the active feed errors while its standby is stalled", () => {
+    const catalog = twoSpotCatalog();
+    const { fake, viewer } = createViewer(catalog);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
+    handlersFor(fake.at(1)).onLive();
+    handlersFor(fake.at(1)).onStall();
+
+    handlersFor(fake.at(0)).onError(new Error("decoder stalled"));
+    expect(viewer.getState().streamHealth).toBe("unavailable");
+    expect(viewer.getState().totalOutage).toBe(false);
+
+    vi.advanceTimersByTime(STALL_TIMEOUT_MS);
+
+    expect(fake.at(1).destroyed).toBe(true);
+    expect(viewer.getState().totalOutage).toBe(true);
+    expect(viewer.getState().spot).toBeNull();
+
+    viewer.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("keeps StreamHealth and outage snapshots valid for arbitrary event sequences", () => {
     const events = fc.array(
       fc.constantFrom(

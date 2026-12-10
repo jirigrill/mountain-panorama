@@ -317,20 +317,22 @@ export class ViewerController {
       return;
     }
 
-    if (this.active?.slot === slot) {
-      if (timers.stallTimer !== null) {
-        return;
-      }
-      timers.stallTimer = setTimeout(() => {
-        timers.stallTimer = null;
-        this.handleSlotFailure(slot);
-      }, STALL_TIMEOUT_MS);
+    if (this.active?.slot !== slot && this.standby?.slot !== slot) {
       return;
     }
 
+    // A hidden standby that confirmed live can still stall while buffering; it must
+    // fail on the same 5 s timeout as the active slot or the tour freezes waiting.
     if (this.standby?.slot === slot) {
       this.standby.ready = false;
     }
+    if (timers.stallTimer !== null) {
+      return;
+    }
+    timers.stallTimer = setTimeout(() => {
+      timers.stallTimer = null;
+      this.handleSlotFailure(slot);
+    }, STALL_TIMEOUT_MS);
   }
 
   private handleRecovered(slot: VideoSlot): void {
