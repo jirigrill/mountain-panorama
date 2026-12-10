@@ -26,3 +26,9 @@ export {
   formatSnowDepthCm,
   formatTemperatureC,
 } from "./format.js";
+export { HtmlAudioSoundtrackPlayer } from "./audio/html-audio-player.js";
+export { ShuffleBag } from "./audio/shuffle-bag.js";
+export { SoundtrackController } from "./audio/soundtrack.js";
+export type { SoundtrackControllerDeps } from "./audio/soundtrack.js";
+export { SOUNDTRACK_TRACKS } from "./audio/tracks.js";
+export { AUTOPLAY_HINT_TEXT, renderSoundtrackHint } from "./ui/soundtrack-hint.js";
