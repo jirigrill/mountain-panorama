@@ -58,6 +58,8 @@ export interface ViewerState {
   overlay: Overlay | null;
   streamHealth: StreamHealth;
   conditions: Conditions | null;
+  /** Fraction of the current 20 s dwell that has elapsed, from 0 to 1. */
+  dwellProgress: number;
 }
 
 export interface VideoSlotHandlers {
@@ -69,6 +71,10 @@ export interface VideoSlotHandlers {
 
 export interface VideoSlot {
   load(feed: VideoFeed, handlers: VideoSlotHandlers): void;
+  /** Reveal the slot, starting the ~900 ms crossfade into it. */
+  activate?(): void;
+  /** Fade the slot out while the incoming slot crossfades over it. */
+  deactivate?(): void;
   destroy(): void;
 }
 

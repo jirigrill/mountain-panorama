@@ -41,6 +41,14 @@ class HlsVideoSlot implements VideoSlot {
     this.video.addEventListener("error", this.handleMediaError);
   }
 
+  activate(): void {
+    this.video.classList.add("active");
+  }
+
+  deactivate(): void {
+    this.video.classList.remove("active");
+  }
+
   load(feed: VideoFeed, handlers: VideoSlotHandlers): void {
     this.handlers = handlers;
     this.stalled = false;

@@ -2,7 +2,8 @@ import type { Overlay } from "../contracts.js";
 
 /**
  * Minimal Variant A Czech lower-third: frosted dark-glass plate with an
- * alpine-blue accent stripe, uppercase region kicker, Spot name, and LIVE badge.
+ * alpine-blue accent stripe, uppercase region kicker, Spot name, LIVE badge,
+ * and a 2 px dwell-progress hairline along the bottom edge.
  */
 export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void {
   root.replaceChildren();
@@ -29,8 +30,30 @@ export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void 
   name.textContent = overlay.name;
 
   identity.append(region, name);
-  bar.append(identity, createLiveBadge(overlay.feedType));
+  bar.append(identity, createLiveBadge(overlay.feedType), createDwellProgress());
   root.append(scrim, bar);
+}
+
+/** Updates the bottom hairline without rebuilding the lower-third DOM. */
+export function renderDwellProgress(root: HTMLElement, progress: number): void {
+  const fill = root.querySelector<HTMLElement>(".lower-third-progress-fill");
+  if (!fill) {
+    return;
+  }
+  const clamped = Math.min(1, Math.max(0, progress));
+  fill.style.width = `${String(Math.round(clamped * 100))}%`;
+}
+
+function createDwellProgress(): HTMLElement {
+  const track = document.createElement("div");
+  track.className = "lower-third-progress";
+  track.setAttribute("aria-hidden", "true");
+
+  const fill = document.createElement("div");
+  fill.className = "lower-third-progress-fill";
+
+  track.append(fill);
+  return track;
 }
 
 function createLiveBadge(feedType: Overlay["feedType"]): HTMLElement {
