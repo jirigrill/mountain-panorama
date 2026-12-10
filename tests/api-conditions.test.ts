@@ -403,6 +403,43 @@ describe("handleApiRequest /api/conditions", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("aborts a stalled upstream response body after the timeout and returns empty Conditions", async () => {
+    const stalledBodyFetch: FetchFn = (input, init) => {
+      const url =
+        input instanceof Request
+          ? input.url
+          : input instanceof URL
+            ? input.href
+            : input;
+      if (!url.endsWith("-20261210.json")) {
+        return Promise.resolve(
+          new Response(fixture("upstream-404.html"), { status: 404 }),
+        );
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => {
+            controller.error(new DOMException("Aborted", "AbortError"));
+          });
+        },
+      });
+      return Promise.resolve(
+        new Response(body, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+
+    const pending = getConditions("lysa-hora-rokytnice", stalledBodyFetch);
+    await vi.advanceTimersByTimeAsync(8_000);
+    const { response, body } = await pending;
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("falls back to the previous Prague day across the midnight rollover", async () => {
     vi.setSystemTime(new Date("2026-12-10T23:30:00Z"));
     const { fetch, calls } = createFixtureFetch({

@@ -179,23 +179,16 @@ async function fetchChmiJson(
     controller.abort();
   }, UPSTREAM_TIMEOUT_MS);
 
-  let response: Response;
   try {
-    response = await fetchFn(url, { signal: controller.signal });
+    const response = await fetchFn(url, { signal: controller.signal });
+    if (!response.ok) {
+      return null;
+    }
+    return (await response.json()) as unknown;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
-  }
-
-  if (!response.ok) {
-    return null;
-  }
-
-  try {
-    return (await response.json()) as unknown;
-  } catch {
-    return null;
   }
 }
 
