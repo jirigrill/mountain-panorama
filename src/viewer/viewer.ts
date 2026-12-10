@@ -1,5 +1,7 @@
 import type {
   Catalog,
+  Conditions,
+  FetchFn,
   Overlay,
   Spot,
   VideoSlot,
@@ -7,6 +9,8 @@ import type {
   VideoSlotHandlers,
   ViewerState,
 } from "../contracts.js";
+import { formatLocalTime } from "../format.js";
+import { fetchSpotConditions } from "./conditions.js";
 
 /** Fixed broadcast dwell per Spot. */
 export const DWELL_MS = 20_000;
@@ -16,6 +20,10 @@ export const PRELOAD_LEAD_MS = 7_000;
 export const CROSSFADE_MS = 900;
 /** How often the dwell-progress hairline is refreshed. */
 export const DWELL_PROGRESS_INTERVAL_MS = 200;
+/** A Conditions request that has not settled by then is aborted and ignored. */
+export const CONDITIONS_TIMEOUT_MS = 10_000;
+/** Conditions are reused per Spot for one upstream cache window. */
+export const CONDITIONS_CACHE_TTL_MS = 10 * 60_000;
 
 const EMPTY_STATE: ViewerState = {
   spot: null,
@@ -28,6 +36,7 @@ const EMPTY_STATE: ViewerState = {
 export interface ViewerControllerDeps {
   catalog: Catalog;
   slots: VideoSlotFactory;
+  fetch: FetchFn;
   onState?: (state: ViewerState) => void;
 }
 
@@ -41,13 +50,56 @@ interface StandbySlot extends ActiveSlot {
   ready: boolean;
 }
 
-/** Milestone 1 lower-third data: identity and feed type only, with no empty metric slots. */
-export function createOverlay(spot: Spot): Overlay {
-  return {
+interface CachedConditions {
+  conditions: Conditions;
+  cachedAtMs: number;
+}
+
+interface PendingConditions {
+  controller: AbortController;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Full Variant A lower-third data: Spot identity, Czech elevation and local
+ * time, plus only the Conditions metrics that have real values.
+ */
+export function createOverlay(
+  spot: Spot,
+  conditions: Conditions | null = null,
+  nowMs: number = Date.now(),
+): Overlay {
+  const overlay: Overlay = {
     name: spot.name,
     region: spot.region,
     feedType: spot.feed.feedType,
+    elevationMeters: spot.elevationMeters,
+    localTime: formatLocalTime(nowMs),
   };
+
+  if (spot.operator !== undefined && spot.operator !== "") {
+    overlay.operator = spot.operator;
+  }
+
+  if (conditions === null) {
+    return overlay;
+  }
+
+  if (isFiniteNumber(conditions.temperatureC)) {
+    overlay.temperatureC = conditions.temperatureC;
+  }
+  // Summer stations report 0 cm or null; the Overlay must never show a snow metric then.
+  if (isFiniteNumber(conditions.snowDepthCm) && conditions.snowDepthCm > 0) {
+    overlay.snowDepthCm = conditions.snowDepthCm;
+  }
+  if (isNonEmptyString(conditions.wind)) {
+    overlay.wind = conditions.wind;
+  }
+  if (isNonEmptyString(conditions.weatherCondition)) {
+    overlay.weatherCondition = conditions.weatherCondition;
+  }
+
+  return overlay;
 }
 
 /**
@@ -57,12 +109,19 @@ export function createOverlay(spot: Spot): Overlay {
  * slot seven seconds before the 20 s dwell expires, and commits the switch only
  * after the standby confirms playback. The outgoing slot stays in the DOM for
  * the ~900 ms crossfade and is then destroyed.
+ *
+ * Conditions are requested on demand as each incoming Spot is preloaded, kept
+ * in a bounded per-Spot cache, and attached to the Overlay whenever they arrive.
+ * Weather failures or timeouts never gate video playback or the switch.
  */
 export class ViewerController {
   private readonly catalog: Catalog;
   private readonly slots: VideoSlotFactory;
+  private readonly fetchFn: FetchFn;
   private readonly onState: ((state: ViewerState) => void) | undefined;
   private readonly pendingTeardown = new Map<ReturnType<typeof setTimeout>, VideoSlot>();
+  private readonly conditionsCache = new Map<string, CachedConditions>();
+  private readonly pendingConditions = new Map<string, PendingConditions>();
   private active: ActiveSlot | null = null;
   private standby: StandbySlot | null = null;
   private preloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,6 +134,7 @@ export class ViewerController {
   constructor(deps: ViewerControllerDeps) {
     this.catalog = deps.catalog;
     this.slots = deps.slots;
+    this.fetchFn = deps.fetch;
     this.onState = deps.onState;
   }
 
@@ -93,16 +153,18 @@ export class ViewerController {
     this.active = { slot, spot, index: 0 };
     slot.activate?.();
 
+    const conditions = this.cachedConditions(spot);
     this.emit({
       spot,
-      overlay: createOverlay(spot),
+      overlay: createOverlay(spot, conditions),
       streamHealth: "unavailable",
-      conditions: null,
+      conditions,
       dwellProgress: 0,
     });
 
     this.startDwell();
     slot.load(spot.feed, this.createHandlers(slot));
+    this.prefetchConditions(spot);
 
     return this.state;
   }
@@ -110,6 +172,7 @@ export class ViewerController {
   stop(): void {
     this.clearDwellTimers();
     this.stopProgress();
+    this.clearConditionsRequests();
 
     for (const [timer, slot] of this.pendingTeardown) {
       clearTimeout(timer);
@@ -244,6 +307,7 @@ export class ViewerController {
     const slot = this.slots.create();
     this.standby = { slot, spot, index: nextIndex, ready: false };
     slot.load(spot.feed, this.createHandlers(slot));
+    this.prefetchConditions(spot);
   }
 
   private commitIfReady(): void {
@@ -259,13 +323,80 @@ export class ViewerController {
     outgoing.slot.deactivate?.();
     this.scheduleTeardown(outgoing.slot);
     this.startDwell();
+
+    const conditions = this.cachedConditions(standby.spot);
     this.emit({
       spot: standby.spot,
-      overlay: createOverlay(standby.spot),
+      overlay: createOverlay(standby.spot, conditions),
       streamHealth: "live",
-      conditions: null,
+      conditions,
       dwellProgress: 0,
     });
+  }
+
+  private prefetchConditions(spot: Spot): void {
+    if (this.cachedConditions(spot) !== null || this.pendingConditions.has(spot.id)) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      if (this.pendingConditions.get(spot.id)?.controller === controller) {
+        this.pendingConditions.delete(spot.id);
+      }
+      controller.abort();
+    }, CONDITIONS_TIMEOUT_MS);
+    this.pendingConditions.set(spot.id, { controller, timer });
+
+    void fetchSpotConditions(spot, this.fetchFn, controller.signal).then((conditions) => {
+      const pending = this.pendingConditions.get(spot.id);
+      if (pending?.controller !== controller) {
+        return;
+      }
+      this.pendingConditions.delete(spot.id);
+      clearTimeout(timer);
+      if (conditions === null || controller.signal.aborted) {
+        return;
+      }
+      this.storeConditions(spot, conditions);
+      this.applyConditions(spot, conditions);
+    });
+  }
+
+  private cachedConditions(spot: Spot): Conditions | null {
+    const cached = this.conditionsCache.get(spot.id);
+    if (!cached) {
+      return null;
+    }
+    if (Date.now() - cached.cachedAtMs > CONDITIONS_CACHE_TTL_MS) {
+      this.conditionsCache.delete(spot.id);
+      return null;
+    }
+    return cached.conditions;
+  }
+
+  private storeConditions(spot: Spot, conditions: Conditions): void {
+    // The Catalog is fixed, so the cache can never grow beyond its Spot count.
+    this.conditionsCache.set(spot.id, { conditions, cachedAtMs: Date.now() });
+  }
+
+  private applyConditions(spot: Spot, conditions: Conditions): void {
+    if (this.active?.spot.id !== spot.id) {
+      return;
+    }
+    this.emit({
+      ...this.state,
+      conditions,
+      overlay: createOverlay(spot, conditions),
+    });
+  }
+
+  private clearConditionsRequests(): void {
+    for (const pending of this.pendingConditions.values()) {
+      clearTimeout(pending.timer);
+      pending.controller.abort();
+    }
+    this.pendingConditions.clear();
   }
 
   private scheduleTeardown(slot: VideoSlot): void {
@@ -320,4 +451,12 @@ export class ViewerController {
     this.state = state;
     this.onState?.(state);
   }
+}
+
+function isFiniteNumber(value: number | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isNonEmptyString(value: string | undefined): value is string {
+  return typeof value === "string" && value !== "";
 }
