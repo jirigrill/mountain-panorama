@@ -320,4 +320,51 @@ describe("SoundtrackController", () => {
 
     expect(player.preloadCalls).toHaveLength(attemptsPerRound * 3 + 1);
   });
+
+  it("falls back to the ended event when the crossfade timer has not fired", async () => {
+    const player = new FakeSoundtrackPlayer();
+    const soundtrack = createController(player);
+
+    soundtrack.start();
+    await settle();
+
+    const next = player.preloadCalls[0];
+    if (!next) {
+      throw new Error("Expected the next Track to be preloaded");
+    }
+
+    player.fireEnded();
+    await settle();
+
+    expect(player.playCalls[1]).toEqual({ crossfadeMs: CROSSFADE_MS, track: next });
+    expect(soundtrack.getState().currentTrack?.id).toBe(next.id);
+  });
+
+  it("retries from an idle state when every initial playback attempt fails", async () => {
+    const player = new FakeSoundtrackPlayer();
+    for (const track of TRACKS) {
+      player.playFailures.add(track.id);
+    }
+    const soundtrack = createController(player);
+
+    soundtrack.start();
+    await settle();
+
+    expect(player.playCalls).toHaveLength(TRACKS.length);
+    expect(soundtrack.getState().playback).toBe("idle");
+
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(player.playCalls).toHaveLength(TRACKS.length * 2);
+
+    for (const track of TRACKS) {
+      player.playFailures.delete(track.id);
+    }
+    soundtrack.handleOnline();
+    await settle();
+
+    expect(soundtrack.getState()).toMatchObject({
+      hintVisible: false,
+      playback: "playing",
+    });
+  });
 });

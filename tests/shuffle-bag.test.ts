@@ -26,6 +26,7 @@ function drawCycle(bag: ShuffleBag<Track>, size: number): string[] {
     if (!track) {
       throw new Error("Expected the shuffle bag to yield a Track");
     }
+    bag.markPlayed(track);
     cycle.push(track.id);
   }
   return cycle;
