@@ -114,6 +114,51 @@ describe("ShuffleBag", () => {
     expect(next?.id).not.toBe(previousLast);
   });
 
+  it("starts a fresh cycle when the final remaining candidate is requeued", () => {
+    const bag = new ShuffleBag(TRACKS, sequenceRng([0]));
+    const played: string[] = [];
+    for (let index = 0; index < TRACKS.length - 1; index += 1) {
+      const track = bag.draw();
+      if (!track) {
+        throw new Error("Expected a Track");
+      }
+      bag.markPlayed(track);
+      played.push(track.id);
+    }
+
+    const failed = bag.draw();
+    if (!failed) {
+      throw new Error("Expected the final remaining candidate");
+    }
+    bag.requeue(failed);
+
+    const next = bag.draw();
+    expect(next).not.toBeNull();
+    expect(next?.id).not.toBe(failed.id);
+    expect(next?.id).not.toBe(played[played.length - 1]);
+  });
+
+  it("keeps offering healthy Tracks across cycles when one Track always fails", () => {
+    const bag = new ShuffleBag(TRACKS, sequenceRng([0]));
+    const brokenId = "c";
+    const offered = new Set<string>();
+
+    for (let index = 0; index < 40; index += 1) {
+      const track = bag.draw();
+      if (!track) {
+        throw new Error("Expected the shuffle bag to keep yielding Tracks");
+      }
+      offered.add(track.id);
+      if (track.id === brokenId) {
+        bag.requeue(track);
+      } else {
+        bag.markPlayed(track);
+      }
+    }
+
+    expect(offered).toEqual(new Set(TRACKS.map((track) => track.id)));
+  });
+
   it("preserves per-cycle permutations and cross-cycle non-repeats for arbitrary Rng streams", () => {
     const property = fc.property(
       fc.array(fc.double({ max: 0.999999, min: 0, noNaN: true }), {

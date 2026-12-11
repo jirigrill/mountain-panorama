@@ -95,6 +95,9 @@ export class HtmlAudioSoundtrackPlayer implements SoundtrackPlayer {
       return "playing";
     }
 
+    // Another play() may have resolved while this one was awaiting play().
+    this.disposeSupersededActive(element, previous);
+
     const incoming: MediaEntry = { element, track };
     this.active = incoming;
 
@@ -171,6 +174,23 @@ export class HtmlAudioSoundtrackPlayer implements SoundtrackPlayer {
 
   private isDestroyed(): boolean {
     return this.destroyed;
+  }
+
+  /**
+   * Dispose an active entry that a concurrent play() left behind, unless it is
+   * the intended previous element (handled by the crossfade below) or already
+   * fading out, so concurrent calls can never leave two audible elements alive.
+   */
+  private disposeSupersededActive(element: HTMLAudioElement, previous: MediaEntry | null): void {
+    const latestActive = this.active;
+    if (
+      latestActive !== null &&
+      latestActive !== previous &&
+      latestActive.element !== element &&
+      latestActive.element !== this.fadingOut
+    ) {
+      this.disposeElement(latestActive.element);
+    }
   }
 
   private createElement(track: Track): HTMLAudioElement {

@@ -51,6 +51,7 @@ export class SoundtrackController {
   private failureStreak = 0;
   private started = false;
   private stopped = false;
+  private starting = false;
   private advancing = false;
   private unlocking = false;
 
@@ -126,7 +127,7 @@ export class SoundtrackController {
   }
 
   handleOnline(): void {
-    if (this.stopped) {
+    if (this.stopped || this.starting) {
       return;
     }
     this.clearRetryTimer();
@@ -150,20 +151,28 @@ export class SoundtrackController {
   }
 
   private async playInitial(): Promise<void> {
-    while (!this.stopped) {
-      const track = this.bag.draw();
-      if (!track) {
-        this.enterRetry();
-        return;
+    if (this.starting) {
+      return;
+    }
+    this.starting = true;
+    try {
+      while (!this.stopped) {
+        const track = this.bag.draw();
+        if (!track) {
+          this.enterRetry();
+          return;
+        }
+        const outcome = await this.attemptPlay(track, 0);
+        if (outcome !== "failed") {
+          return;
+        }
+        if (this.failureStreak >= this.tracks.length) {
+          this.enterRetry();
+          return;
+        }
       }
-      const outcome = await this.attemptPlay(track, 0);
-      if (outcome !== "failed") {
-        return;
-      }
-      if (this.failureStreak >= this.tracks.length) {
-        this.enterRetry();
-        return;
-      }
+    } finally {
+      this.starting = false;
     }
   }
 
@@ -358,7 +367,7 @@ export class SoundtrackController {
   }
 
   private recover(): void {
-    if (this.stopped || this.state.playback === "blocked") {
+    if (this.stopped || this.starting || this.state.playback === "blocked") {
       return;
     }
     this.failureStreak = 0;

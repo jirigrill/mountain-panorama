@@ -35,6 +35,9 @@ class FakeSoundtrackPlayer implements SoundtrackPlayer {
   unlockPlayback: SoundtrackPlayback = "playing";
   unlockCalls = 0;
   preloadHandler: ((track: Track) => Promise<void>) | null = null;
+  playHandler:
+    | ((track: Track, crossfadeMs: number) => Promise<SoundtrackPlayback>)
+    | null = null;
   private endedHandler: (() => void) | null = null;
   private errorHandler: ((error: unknown) => void) | null = null;
 
@@ -50,6 +53,9 @@ class FakeSoundtrackPlayer implements SoundtrackPlayer {
 
   play(track: Track, crossfadeMs: number): Promise<SoundtrackPlayback> {
     this.playCalls.push({ crossfadeMs, track });
+    if (this.playHandler) {
+      return this.playHandler(track, crossfadeMs);
+    }
     if (this.playFailures.has(track.id)) {
       return Promise.reject(new Error(`Playback failed for ${track.id}`));
     }
@@ -364,6 +370,70 @@ describe("SoundtrackController", () => {
 
     expect(soundtrack.getState()).toMatchObject({
       hintVisible: false,
+      playback: "playing",
+    });
+  });
+
+  it("keeps offering healthy Tracks across cycles when one Track always fails to preload", async () => {
+    const player = new FakeSoundtrackPlayer();
+    const broken = TRACKS[2];
+    if (!broken) {
+      throw new Error("Expected a Track fixture");
+    }
+    player.preloadFailures.add(broken.id);
+    const soundtrack = createController(player);
+
+    soundtrack.start();
+    await settle();
+
+    for (let cycle = 0; cycle < 4; cycle += 1) {
+      const current = soundtrack.getState().currentTrack;
+      if (!current) {
+        throw new Error("Expected a current Track");
+      }
+      await vi.advanceTimersByTimeAsync(current.durationSec * 1000 - CROSSFADE_MS);
+      await settle();
+    }
+
+    const playedIds = player.playCalls.map((call) => call.track.id);
+    expect(playedIds).not.toContain(broken.id);
+    expect(playedIds.length).toBeGreaterThanOrEqual(5);
+    for (const track of TRACKS) {
+      if (track.id !== broken.id) {
+        expect(playedIds).toContain(track.id);
+      }
+    }
+    expect(soundtrack.getState().playback).toBe("playing");
+  });
+
+  it("ignores online recovery while the initial playback attempt is still pending", async () => {
+    const player = new FakeSoundtrackPlayer();
+    const gate: { release: ((result: SoundtrackPlayback) => void) | null } = {
+      release: null,
+    };
+    player.playHandler = () =>
+      new Promise<SoundtrackPlayback>((resolve) => {
+        gate.release = resolve;
+      });
+    const soundtrack = createController(player);
+
+    soundtrack.start();
+    await settle();
+    expect(player.playCalls).toHaveLength(1);
+
+    soundtrack.handleOnline();
+    await settle();
+    expect(player.playCalls).toHaveLength(1);
+
+    if (!gate.release) {
+      throw new Error("Expected a pending playback attempt");
+    }
+    gate.release("playing");
+    await settle();
+
+    expect(player.playCalls).toHaveLength(1);
+    expect(soundtrack.getState()).toMatchObject({
+      currentTrack: player.playCalls[0]?.track,
       playback: "playing",
     });
   });
