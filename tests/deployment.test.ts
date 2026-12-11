@@ -64,6 +64,7 @@ describe("README maintenance documentation", () => {
     for (const command of [
       "pnpm exec vite",
       "pnpm verify",
+      "pnpm run deploy",
       "pnpm deploy",
       "pnpm exec wrangler login",
     ]) {
