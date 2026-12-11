@@ -363,7 +363,11 @@ export class SoundtrackController {
     }
     this.failureStreak = 0;
     if (this.state.playback === "playing" && this.current) {
-      this.preloadNext();
+      if (this.crossfadeTimer !== null) {
+        this.preloadNext();
+      } else {
+        void this.advance("ended");
+      }
       return;
     }
     void this.playInitial();

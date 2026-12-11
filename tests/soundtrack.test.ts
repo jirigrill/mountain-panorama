@@ -367,4 +367,36 @@ describe("SoundtrackController", () => {
       playback: "playing",
     });
   });
+
+  it("resumes playback when preloads failed across the crossfade timer", async () => {
+    const shortTracks = TRACKS.map((track) => ({ ...track, durationSec: 10 }));
+    const player = new FakeSoundtrackPlayer();
+    player.preloadHandler = () => Promise.reject(new Error("offline"));
+    const soundtrack = new SoundtrackController({
+      crossfadeMs: CROSSFADE_MS,
+      player,
+      rng: sequenceRng([0.19, 0.73, 0.41, 0.88]),
+      tracks: shortTracks,
+    });
+
+    soundtrack.start();
+    await settle();
+
+    const first = firstPlayCall(player);
+    await vi.advanceTimersByTimeAsync(first.track.durationSec * 1000 - CROSSFADE_MS);
+    await settle();
+
+    expect(player.playCalls).toHaveLength(1);
+    expect(soundtrack.getState()).toMatchObject({
+      currentTrack: first.track,
+      playback: "playing",
+    });
+
+    player.preloadHandler = null;
+    soundtrack.handleOnline();
+    await settle();
+
+    expect(player.playCalls).toHaveLength(2);
+    expect(player.playCalls[1]?.track.id).not.toBe(first.track.id);
+  });
 });

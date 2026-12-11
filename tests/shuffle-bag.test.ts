@@ -73,6 +73,47 @@ describe("ShuffleBag", () => {
     expect(new Set(remaining)).toEqual(new Set(TRACKS.map((track) => track.id)));
   });
 
+  it("never repeats the last drawn Track across reshuffles when callers only draw", () => {
+    const bag = new ShuffleBag(TRACKS, sequenceRng([0, 0, 0, 0.6]));
+    const cycles = [0, 1, 2].map(() => {
+      const cycle: string[] = [];
+      for (let index = 0; index < TRACKS.length; index += 1) {
+        const track = bag.draw();
+        if (!track) {
+          throw new Error("Expected the shuffle bag to yield a Track");
+        }
+        cycle.push(track.id);
+      }
+      return cycle;
+    });
+
+    for (let index = 1; index < cycles.length; index += 1) {
+      const previous = cycles[index - 1];
+      const current = cycles[index];
+      if (!previous || !current) {
+        throw new Error("Expected every cycle to contain Tracks");
+      }
+      expect(current[0]).not.toBe(previous[previous.length - 1]);
+    }
+  });
+
+  it("avoids the previous cycle final Track even after new-cycle candidates fail", () => {
+    const bag = new ShuffleBag(TRACKS, sequenceRng([0]));
+    const firstCycle = drawCycle(bag, TRACKS.length);
+    const previousLast = firstCycle[firstCycle.length - 1];
+
+    for (let index = 0; index < TRACKS.length - 1; index += 1) {
+      const failed = bag.draw();
+      if (!failed) {
+        throw new Error("Expected a new-cycle candidate");
+      }
+      bag.requeue(failed);
+    }
+
+    const next = bag.draw();
+    expect(next?.id).not.toBe(previousLast);
+  });
+
   it("preserves per-cycle permutations and cross-cycle non-repeats for arbitrary Rng streams", () => {
     const property = fc.property(
       fc.array(fc.double({ max: 0.999999, min: 0, noNaN: true }), {
