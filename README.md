@@ -36,10 +36,11 @@ variables or secrets are required, and v1 targets the default `*.workers.dev` UR
 the `main` branch, and use `pnpm exec vite build` as the build command and
 `pnpm exec wrangler deploy` as the deploy command. Pushes to `main` then deploy automatically.
 
-**Manual fallback:** authenticate once with `pnpm exec wrangler login`, then run:
+**Manual fallback:** authenticate once with `pnpm exec wrangler login`, then build the SPA
+and deploy the Worker directly:
 
 ```bash
-pnpm deploy   # vite build && wrangler deploy
+pnpm exec vite build && pnpm exec wrangler deploy
 ```
 
 ## Soundtrack and browser autoplay
