@@ -5,6 +5,7 @@ interface WranglerConfig {
   name?: string;
   main?: string;
   compatibility_date?: string;
+  workers_dev?: boolean;
   assets?: {
     directory?: string;
     not_found_handling?: string;
@@ -45,6 +46,7 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
       },
     });
     expect(wrangler.compatibility_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(wrangler.workers_dev).toBe(true);
     expect(wrangler.vars).toBeUndefined();
     expect(wrangler.kv_namespaces).toBeUndefined();
     expect(wrangler.d1_databases).toBeUndefined();
