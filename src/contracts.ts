@@ -1,100 +1,112 @@
 // Public domain types and injected seams for Mountain Panorama.
 // All domain logic operates over these interfaces so tests run 100% offline and deterministically.
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+export type FetchFn = typeof fetch;
 
-export interface Clock {
-  /** Current timestamp in epoch milliseconds. */
-  now(): number;
+export type Rng = () => number;
+
+export type Region = "Krkonoše" | "Krušné hory" | "Jeseníky" | "Beskydy";
+
+/** v1 carries an explicit feed-type attribute so future non-live feeds can be added cleanly. */
+export type FeedType = "live";
+
+export type StreamHealth = "live" | "unavailable";
+
+export interface VideoFeed {
+  url: string;
+  feedType: FeedType;
 }
 
-export interface Rng {
-  /** Deterministic float in [0, 1). */
-  next(): number;
-}
-
-export interface DecodedImage {
-  width: number;
-  height: number;
-  /** RGBA byte buffer, length === width * height * 4. */
-  data: Uint8Array;
-}
-
-export interface ImageDecoder {
-  decode(bytes: Uint8Array): DecodedImage;
-}
-
-export interface WebcamEntry {
+export interface Spot {
   id: string;
   name: string;
-  region: string;
+  region: Region;
   elevationMeters: number;
-  imageUrl: string;
-  sourceUrl: string;
-  lat: number;
-  lon: number;
+  operator?: string;
+  feed: VideoFeed;
+  weatherStationId: string;
+  snowStationId: string;
 }
 
-export interface WeatherReading {
-  tempC: number;
+/** Curated, region-ordered collection of Spots cycled by the viewer. */
+export type Catalog = readonly Spot[];
+
+export interface Conditions {
+  temperatureC?: number;
+  snowDepthCm?: number;
+  windSpeedMs?: number;
+  wind?: string;
+  weatherCondition?: string;
   fetchedAtMs: number;
 }
 
-export interface WebcamCatalogStore {
-  load(): Promise<WebcamEntry[]>;
-  save(entries: WebcamEntry[]): Promise<void>;
+export interface Overlay {
+  name: string;
+  region: Region;
+  feedType: FeedType;
+  elevationMeters?: number;
+  operator?: string;
+  temperatureC?: number;
+  snowDepthCm?: number;
+  wind?: string;
+  weatherCondition?: string;
+  localTime?: string;
 }
 
-export interface WebcamSource {
-  listFeeds(): Promise<WebcamEntry[]>;
-  fetchFrame(feed: WebcamEntry): Promise<Uint8Array>;
+export interface ViewerState {
+  spot: Spot | null;
+  overlay: Overlay | null;
+  streamHealth: StreamHealth;
+  conditions: Conditions | null;
+  /** Fraction of the current 20 s dwell that has elapsed, from 0 to 1. */
+  dwellProgress: number;
+  /** True while every Spot is unavailable or the network is offline. */
+  totalOutage: boolean;
 }
 
-export type FrameStatus = "bright" | "dark" | "corrupt";
-
-export interface FrameClassification {
-  status: FrameStatus;
-  meanLuminance: number | null;
+export interface VideoSlotHandlers {
+  onLive(): void;
+  onError(error: unknown): void;
+  onStall(): void;
+  onRecovered(): void;
 }
 
-export type LivenessReason =
-  | "ok"
-  | "http_error"
-  | "invalid_content_type"
-  | "timeout"
-  | "too_many_redirects"
-  | "network_error";
-
-export interface LivenessResult {
-  alive: boolean;
-  reason: LivenessReason;
-  statusCode: number | null;
+export interface VideoSlot {
+  load(feed: VideoFeed, handlers: VideoSlotHandlers): void;
+  /** Reveal the slot, starting the ~900 ms crossfade into it. */
+  activate?(): void;
+  /** Fade the slot out while the incoming slot crossfades over it. */
+  deactivate?(): void;
+  destroy(): void;
 }
 
-export interface AudioTrack {
+export interface VideoSlotFactory {
+  create(): VideoSlot;
+}
+
+export interface Track {
   id: string;
   title: string;
+  url: string;
   durationSec: number;
 }
 
-export interface AudioSink {
-  play(track: AudioTrack): void;
-  pause(): void;
-  currentTrack(): AudioTrack | null;
-  isPlaying(): boolean;
+export type SoundtrackPlayback = "playing" | "blocked";
+
+export type SoundtrackStatus = SoundtrackPlayback | "idle";
+
+export interface SoundtrackState {
+  currentTrack: Track | null;
+  playback: SoundtrackStatus;
+  /** Whether the subtle Czech autoplay-unlock hint pill must be visible. */
+  hintVisible: boolean;
 }
 
-export interface PlayerOverlay {
-  name: string;
-  region: string;
-  elevationMeters: number;
-  tempC: number | null;
-}
-
-export interface PlayerState {
-  activeWebcam: WebcamEntry | null;
-  overlay: PlayerOverlay | null;
-  fallbackMessage: string | null;
-  currentTrack: AudioTrack | null;
-  audioPlaying: boolean;
+export interface SoundtrackPlayer {
+  preload(track: Track): Promise<void>;
+  play(track: Track, crossfadeMs: number): Promise<SoundtrackPlayback>;
+  unlock(): Promise<SoundtrackPlayback>;
+  onEnded(handler: () => void): void;
+  onError(handler: (error: unknown) => void): void;
+  destroy(): void;
 }
