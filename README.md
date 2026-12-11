@@ -9,9 +9,9 @@ Requires Node.js 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm dev      # Vite dev server
-pnpm build    # Production SPA build into dist/
-pnpm preview  # Preview the production build
+pnpm exec vite          # Vite dev server
+pnpm exec vite build    # Production SPA build into dist/
+pnpm exec vite preview  # Preview the production build
 ```
 
 The v1 Catalog lives in `src/catalog.ts` and contains 14 verified `ACAO: *` Czech mountain
@@ -20,8 +20,8 @@ HLS `Spot`s across Krkonoše, Krušné hory, Jeseníky, and Beskydy.
 ## Verification
 
 ```bash
-pnpm verify   # Offline typecheck + lint + Vitest (<5 s, zero network)
-pnpm test:e2e # Separate offline Chromium Playwright smoke suite
+pnpm verify    # Offline typecheck + lint + Vitest (<5 s, zero network)
+pnpm test:e2e  # Separate offline Chromium Playwright smoke suite
 ```
 
 ## Deployment
@@ -33,13 +33,13 @@ stateless Worker in `src/worker.ts`. Configuration lives in `wrangler.jsonc`; no
 variables or secrets are required, and v1 targets the default `*.workers.dev` URL.
 
 **Cloudflare Git integration:** connect the repository in the Cloudflare dashboard, select
-the `main` branch, and use `pnpm build` as the build command and `pnpm exec wrangler deploy`
-as the deploy command. Pushes to `main` then deploy automatically.
+the `main` branch, and use `pnpm exec vite build` as the build command and
+`pnpm exec wrangler deploy` as the deploy command. Pushes to `main` then deploy automatically.
 
 **Manual fallback:** authenticate once with `pnpm exec wrangler login`, then run:
 
 ```bash
-pnpm deploy   # pnpm build && wrangler deploy
+pnpm deploy   # vite build && wrangler deploy
 ```
 
 ## Soundtrack and browser autoplay

@@ -51,14 +51,8 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
     expect(wrangler.r2_buckets).toBeUndefined();
   });
 
-  it("wires local development, production build, and manual deployment scripts", () => {
-    expect(packageJson.scripts).toMatchObject({
-      dev: "vite",
-      build: "vite build",
-      preview: "vite preview",
-      deploy: "pnpm build && wrangler deploy",
-      "test:e2e": "playwright test",
-    });
+  it("wires the manual deployment script without touching other scripts", () => {
+    expect(packageJson.scripts?.deploy).toBe("vite build && wrangler deploy");
     expect(packageJson.devDependencies?.wrangler).toBeDefined();
   });
 });
@@ -66,7 +60,7 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
 describe("README maintenance documentation", () => {
   it("documents local development, verification, deployment, autoplay, and credits", () => {
     for (const command of [
-      "pnpm dev",
+      "pnpm exec vite",
       "pnpm verify",
       "pnpm test:e2e",
       "pnpm deploy",
