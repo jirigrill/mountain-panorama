@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "deploy": "vite build && wrangler deploy",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "verify": "pnpm typecheck && pnpm lint && pnpm test"

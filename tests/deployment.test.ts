@@ -51,8 +51,9 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
     expect(wrangler.r2_buckets).toBeUndefined();
   });
 
-  it("provides wrangler for manual deployment without changing package scripts", () => {
+  it("provides wrangler and a deploy script for manual deployment", () => {
     expect(packageJson.devDependencies?.wrangler).toBeDefined();
+    expect(packageJson.scripts?.deploy).toBe("vite build && wrangler deploy");
   });
 });
 
@@ -61,8 +62,8 @@ describe("README maintenance documentation", () => {
     for (const command of [
       "pnpm exec vite",
       "pnpm verify",
-      "pnpm test:e2e",
-      "pnpm exec wrangler deploy",
+      "pnpm deploy",
+      "pnpm exec wrangler login",
     ]) {
       expect(readme).toContain(command);
     }

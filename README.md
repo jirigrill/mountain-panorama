@@ -20,8 +20,7 @@ HLS `Spot`s across Krkonoše, Krušné hory, Jeseníky, and Beskydy.
 ## Verification
 
 ```bash
-pnpm verify    # Offline typecheck + lint + Vitest (<5 s, zero network)
-pnpm test:e2e  # Separate offline Chromium Playwright smoke suite
+pnpm verify  # Offline typecheck + lint + Vitest (<5 s, zero network)
 ```
 
 ## Deployment
@@ -33,14 +32,14 @@ stateless Worker in `src/worker.ts`. Configuration lives in `wrangler.jsonc`; no
 variables or secrets are required, and v1 targets the default `*.workers.dev` URL.
 
 **Cloudflare Git integration:** connect the repository in the Cloudflare dashboard, select
-the `main` branch, and use `pnpm exec vite build` as the build command and
-`pnpm exec wrangler deploy` as the deploy command. Pushes to `main` then deploy automatically.
+the `main` branch, and use `pnpm exec vite build` as the build command and `pnpm deploy` as
+the deploy command. Pushes to `main` then deploy automatically.
 
-**Manual fallback:** authenticate once with `pnpm exec wrangler login`, then build the SPA
-and deploy the Worker directly:
+**Manual fallback:** authenticate once with `pnpm exec wrangler login`, then run the same
+build-and-deploy script locally:
 
 ```bash
-pnpm exec vite build && pnpm exec wrangler deploy
+pnpm deploy
 ```
 
 ## Soundtrack and browser autoplay
