@@ -44,6 +44,30 @@ test("boots offline with the first Spot, Czech Overlay, and zero errors", async 
   expect(consoleErrors).toEqual([]);
 });
 
+test("adds late Conditions in place without replaying the lower-third entrance", async ({ page }) => {
+  await installOfflineRoutes(page, { conditionsDelayMs: 2_000 });
+  await page.goto("/");
+
+  const lowerThird = page.locator(".lower-third");
+  await expect(lowerThird).toBeVisible();
+  const lowerThirdHandle = await lowerThird.elementHandle();
+  const progressHandle = await page
+    .locator(".lower-third-progress-fill")
+    .elementHandle();
+
+  await expect(
+    page.locator(".lower-third-metric-label", { hasText: "Teplota" }),
+  ).toBeVisible({ timeout: 10_000 });
+
+  expect(await lowerThirdHandle.evaluate((element) => element.isConnected)).toBe(
+    true,
+  );
+  expect(await progressHandle.evaluate((element) => element.isConnected)).toBe(
+    true,
+  );
+  await expect(page.locator(".lower-third-time")).toHaveText(/^\d{2}:\d{2}$/);
+});
+
 test("switching Spots removes the outgoing video and keeps every video muted", async ({ page }) => {
   await installOfflineRoutes(page);
   await page.goto("/");

@@ -38,6 +38,42 @@ export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void 
   root.append(scrim, bar);
 }
 
+/** Refreshes an already-rendered lower-third in place for the same Spot. */
+export function updateOverlay(root: HTMLElement, overlay: Overlay): void {
+  const time = root.querySelector<HTMLElement>(".lower-third-time");
+  if (time !== null && overlay.localTime !== undefined) {
+    time.textContent = overlay.localTime;
+  }
+
+  const right = root.querySelector<HTMLElement>(".lower-third-right");
+  if (right === null) {
+    return;
+  }
+
+  const metrics = collectMetrics(overlay);
+  const existing = right.querySelector<HTMLElement>(".lower-third-metrics");
+  if (metrics.length === 0) {
+    existing?.remove();
+    right.querySelector<HTMLElement>(".lower-third-divider")?.remove();
+    return;
+  }
+
+  const columns = existing ?? document.createElement("div");
+  if (existing === null) {
+    columns.className = "lower-third-metrics";
+    right.prepend(columns);
+  }
+  columns.replaceChildren(...metrics.map(createMetric));
+
+  if (
+    overlay.localTime !== undefined &&
+    right.querySelector<HTMLElement>(".lower-third-divider") === null
+  ) {
+    const meta = right.querySelector<HTMLElement>(".lower-third-meta");
+    right.insertBefore(createDivider(), meta);
+  }
+}
+
 /** Calm centered Czech status screen for a total video-feed or network outage. */
 export function renderTotalOutage(root: HTMLElement): void {
   root.replaceChildren();

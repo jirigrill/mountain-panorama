@@ -243,7 +243,10 @@ describe("handleApiRequest /api/conditions", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("cache-control")).toContain("max-age=600");
-    expect(response.headers.get("cache-control")).toContain("s-maxage=600");
+    expect(response.headers.get("cache-control")).toContain(
+      "stale-while-revalidate=60",
+    );
+    expect(response.headers.get("cache-control")).not.toContain("s-maxage");
     expect(body).toEqual({
       temperatureC: -1.4,
       windSpeedMs: 1.9,

@@ -39,7 +39,7 @@ as the deploy command. Pushes to `main` then deploy automatically.
 build-and-deploy script locally:
 
 ```bash
-pnpm run deploy   # the deploy script; pnpm 11+ also accepts pnpm deploy
+pnpm run deploy   # the deploy script
 ```
 
 ## Soundtrack and browser autoplay

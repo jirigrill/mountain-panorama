@@ -323,7 +323,12 @@ export class ViewerController {
 
     // A hidden standby that confirmed live can still stall while buffering; it must
     // fail on the same 5 s timeout as the active slot or the tour freezes waiting.
+    // Before its first onLive, a stall is routine initial HLS buffering and must be
+    // left to the 8 s startup timeout instead of preempting a feed that is still loading.
     if (this.standby?.slot === slot) {
+      if (!this.standby.ready) {
+        return;
+      }
       this.standby.ready = false;
     }
     if (timers.stallTimer !== null) {
@@ -747,12 +752,32 @@ export class ViewerController {
     if (!this.active) {
       return;
     }
-    const elapsed = Date.now() - this.dwellStartMs;
+    const nowMs = Date.now();
+    const elapsed = nowMs - this.dwellStartMs;
     const progress = Math.min(1, Math.max(0, elapsed / DWELL_MS));
-    if (progress === this.state.dwellProgress) {
-      return;
+    let next: ViewerState | null = null;
+    if (progress !== this.state.dwellProgress) {
+      next = { ...this.state, dwellProgress: progress };
     }
-    this.emit({ ...this.state, dwellProgress: progress });
+
+    // A retained active Spot has no commit to refresh its Prague clock. Re-emit only
+    // when the rendered minute changes so the Overlay reference stays stable otherwise.
+    const overlay = this.state.overlay;
+    const localTime = formatLocalTime(nowMs);
+    if (overlay !== null && overlay.localTime !== localTime) {
+      next = {
+        ...(next ?? this.state),
+        overlay: createOverlay(
+          this.active.spot,
+          this.cachedConditions(this.active.spot),
+          nowMs,
+        ),
+      };
+    }
+
+    if (next !== null) {
+      this.emit(next);
+    }
   }
 
   private stopProgress(): void {

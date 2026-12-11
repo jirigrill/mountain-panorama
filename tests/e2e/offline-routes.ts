@@ -29,6 +29,8 @@ const CORS_HEADERS = {
 export interface OfflineRouteOptions {
   /** Fulfil every HLS manifest with 404 so the viewer walks into total outage. */
   failStreams?: boolean;
+  /** Delay Conditions responses to observe an in-place Overlay refresh. */
+  conditionsDelayMs?: number;
 }
 
 /**
@@ -52,7 +54,11 @@ export async function installOfflineRoutes(
 
     if (isLocalHost(url.hostname)) {
       if (url.pathname === "/api/conditions") {
-        await fulfilConditions(route, url.searchParams.get("spot"));
+        await fulfilConditions(
+          route,
+          url.searchParams.get("spot"),
+          options.conditionsDelayMs,
+        );
         return;
       }
       if (url.pathname.startsWith("/audio/")) {
@@ -123,7 +129,16 @@ export async function blockAudioAutoplayUntilGesture(page: Page): Promise<void> 
   });
 }
 
-async function fulfilConditions(route: Route, spotId: string | null): Promise<void> {
+async function fulfilConditions(
+  route: Route,
+  spotId: string | null,
+  delayMs = 0,
+): Promise<void> {
+  if (delayMs > 0) {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delayMs);
+    });
+  }
   const fixture = spotId === null ? undefined : CONDITIONS.get(spotId);
   await route.fulfill({
     status: 200,

@@ -17,7 +17,7 @@ export interface ApiDeps {
 }
 
 const CONDITIONS_PATH = "/api/conditions";
-const CACHE_CONTROL = "public, max-age=600, s-maxage=600, stale-while-revalidate=60";
+const CACHE_CONTROL = "public, max-age=600, stale-while-revalidate=60";
 const NO_STORE = "no-store";
 const UPSTREAM_TIMEOUT_MS = 8_000;
 

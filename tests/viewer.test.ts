@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CATALOG } from "../src/catalog.js";
 import type {
+  Catalog,
   VideoFeed,
   VideoSlot,
   VideoSlotFactory,
@@ -74,10 +75,13 @@ function createFakeSlotFactory() {
   };
 }
 
-function createViewer(onState?: (state: ViewerState) => void) {
+function createViewer(
+  onState?: (state: ViewerState) => void,
+  catalog: Catalog = CATALOG,
+) {
   const fake = createFakeSlotFactory();
   const viewer = new ViewerController({
-    catalog: CATALOG,
+    catalog,
     slots: fake.factory,
     fetch: () => Promise.resolve(new Response("{}", { status: 503 })),
     ...(onState ? { onState } : {}),
@@ -152,6 +156,29 @@ describe("ViewerController", () => {
     vi.advanceTimersByTime(10_000);
 
     expect(viewer.getState().dwellProgress).toBeCloseTo(0.5, 2);
+  });
+
+  it("refreshes the Prague clock while retaining a healthy active Spot with no standby", () => {
+    vi.setSystemTime(new Date("2026-12-10T12:00:30Z"));
+    const states: ViewerState[] = [];
+    const { fake, viewer } = createViewer((state) => states.push(state), [firstSpot()]);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    const initialOverlay = viewer.getState().overlay;
+    expect(initialOverlay?.localTime).toBe("13:00");
+
+    // The single-Spot tour retains the active Spot through preload and dwell restarts.
+    vi.advanceTimersByTime(29_000);
+    expect(viewer.getState().overlay).toBe(initialOverlay);
+
+    vi.advanceTimersByTime(1_000);
+    expect(viewer.getState().spot).toBe(firstSpot());
+    expect(viewer.getState().overlay).not.toBe(initialOverlay);
+    expect(viewer.getState().overlay?.localTime).toBe("13:01");
+    expect(states[states.length - 1]?.overlay?.localTime).toBe("13:01");
+
+    viewer.stop();
   });
 
   it("preloads the next Spot into a standby slot about 7 seconds before the dwell expires", () => {

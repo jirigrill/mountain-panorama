@@ -9,6 +9,7 @@ import {
   renderDwellProgress,
   renderOverlay,
   renderTotalOutage,
+  updateOverlay,
 } from "./ui/overlay.js";
 import { renderSoundtrackHint } from "./ui/soundtrack-hint.js";
 import { ViewerController } from "./viewer/viewer.js";
@@ -38,10 +39,22 @@ const viewer = new ViewerController({
       return;
     }
 
-    if (state.overlay !== renderedOverlay) {
-      renderedOverlay = state.overlay;
+    const overlay = state.overlay;
+    if (overlay === null) {
+      if (renderedOverlay !== null) {
+        renderedOverlay = null;
+        outageRendered = false;
+        renderOverlay(overlayRoot, null);
+      }
+    } else if (overlay.name !== renderedOverlay?.name) {
+      // A fresh Spot is the only case that replays the staggered entrance.
+      renderedOverlay = overlay;
       outageRendered = false;
-      renderOverlay(overlayRoot, state.overlay);
+      renderOverlay(overlayRoot, overlay);
+    } else if (overlay !== renderedOverlay) {
+      // Same Spot: refresh text and metrics without rebuilding the lower-third or hairline.
+      renderedOverlay = overlay;
+      updateOverlay(overlayRoot, overlay);
     }
     renderDwellProgress(overlayRoot, state.dwellProgress);
   },

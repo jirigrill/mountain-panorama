@@ -240,6 +240,33 @@ describe("ViewerController StreamHealth timeouts", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("leaves a pre-live standby stall to the 8 s startup timeout instead of preempting it", () => {
+    const catalog = twoSpotCatalog();
+    const { fake, viewer } = createViewer(catalog);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
+
+    // Normal initial HLS buffering surfaces as a stall before the standby ever confirms live.
+    handlersFor(fake.at(1)).onStall();
+
+    vi.advanceTimersByTime(STALL_TIMEOUT_MS);
+    expect(fake.at(1).destroyed).toBe(false);
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
+    expect(viewer.getState().streamHealth).toBe("live");
+
+    vi.advanceTimersByTime(STARTUP_TIMEOUT_MS - STALL_TIMEOUT_MS - 1);
+    expect(fake.at(1).destroyed).toBe(false);
+
+    vi.advanceTimersByTime(1);
+    expect(fake.at(1).destroyed).toBe(true);
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
+    expect(viewer.getState().streamHealth).toBe("live");
+
+    viewer.stop();
+  });
+
   it("enters total outage when the active feed errors while its standby is stalled", () => {
     const catalog = twoSpotCatalog();
     const { fake, viewer } = createViewer(catalog);
