@@ -38,6 +38,8 @@ class HlsVideoSlot implements VideoSlot {
   constructor(private readonly video: HTMLVideoElement) {
     this.video.addEventListener("playing", this.handlePlaying);
     this.video.addEventListener("stalled", this.handleStalled);
+    // MSE playback underruns surface as `waiting`, not `stalled`; both must arm the stall timeout.
+    this.video.addEventListener("waiting", this.handleStalled);
     this.video.addEventListener("error", this.handleMediaError);
   }
 
@@ -85,6 +87,7 @@ class HlsVideoSlot implements VideoSlot {
     this.handlers = null;
     this.video.removeEventListener("playing", this.handlePlaying);
     this.video.removeEventListener("stalled", this.handleStalled);
+    this.video.removeEventListener("waiting", this.handleStalled);
     this.video.removeEventListener("error", this.handleMediaError);
     this.video.remove();
   }
