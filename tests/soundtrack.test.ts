@@ -33,6 +33,7 @@ class FakeSoundtrackPlayer implements SoundtrackPlayer {
   readonly playFailures = new Set<string>();
   playback: SoundtrackPlayback = "playing";
   unlockPlayback: SoundtrackPlayback = "playing";
+  unlockError: Error | null = null;
   unlockCalls = 0;
   preloadHandler: ((track: Track) => Promise<void>) | null = null;
   playHandler:
@@ -64,6 +65,11 @@ class FakeSoundtrackPlayer implements SoundtrackPlayer {
 
   unlock(): Promise<SoundtrackPlayback> {
     this.unlockCalls += 1;
+    if (this.unlockError) {
+      const error = this.unlockError;
+      this.unlockError = null;
+      return Promise.reject(error);
+    }
     return Promise.resolve(this.unlockPlayback);
   }
 
@@ -206,6 +212,33 @@ describe("SoundtrackController", () => {
     const secondUnlock = soundtrack.unlock();
     expect(player.unlockCalls).toBe(2);
     await secondUnlock;
+    await settle();
+
+    expect(soundtrack.getState()).toMatchObject({ hintVisible: false, playback: "playing" });
+  });
+
+  it("recovers from a rejected unlock instead of leaving the hint stuck forever", async () => {
+    const player = new FakeSoundtrackPlayer();
+    player.playback = "blocked";
+    player.unlockError = new Error("Audio decode failed");
+    const soundtrack = createController(player);
+
+    soundtrack.start();
+    await settle();
+
+    const blockedTrack = soundtrack.getState().currentTrack;
+    expect(soundtrack.getState()).toMatchObject({ hintVisible: true, playback: "blocked" });
+
+    await soundtrack.unlock();
+    await settle();
+
+    // The rejected Track is set aside and playback is retried with a fresh
+    // pending element, so the pill stays visible instead of getting stuck.
+    expect(player.playCalls.length).toBeGreaterThanOrEqual(2);
+    expect(soundtrack.getState().currentTrack?.id).not.toBe(blockedTrack?.id);
+    expect(soundtrack.getState()).toMatchObject({ hintVisible: true, playback: "blocked" });
+
+    await soundtrack.unlock();
     await settle();
 
     expect(soundtrack.getState()).toMatchObject({ hintVisible: false, playback: "playing" });

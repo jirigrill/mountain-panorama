@@ -50,7 +50,6 @@ export class SoundtrackController {
   private retryDelayMs = RETRY_BASE_MS;
   private failureStreak = 0;
   private started = false;
-  private stopped = false;
   private starting = false;
   private advancing = false;
   private unlocking = false;
@@ -83,7 +82,7 @@ export class SoundtrackController {
    * `player.unlock()` is called synchronously so browsers see the gesture.
    */
   unlock(): Promise<SoundtrackState> {
-    if (this.stopped || !this.state.hintVisible || this.unlocking) {
+    if (!this.state.hintVisible || this.unlocking) {
       return Promise.resolve(this.state);
     }
 
@@ -91,9 +90,6 @@ export class SoundtrackController {
     const attempt = this.player.unlock();
     return attempt
       .then((result: SoundtrackPlayback) => {
-        if (this.stopped) {
-          return this.state;
-        }
         if (result !== "playing") {
           this.setPlayback("blocked");
           return this.state;
@@ -116,9 +112,16 @@ export class SoundtrackController {
         return this.state;
       })
       .catch(() => {
-        if (!this.stopped) {
-          this.setPlayback("blocked");
+        // Treat the current Track as failed and start the next candidate from
+        // the gesture that already granted media user activation. If autoplay
+        // is still genuinely denied, attemptPlay re-enters "blocked" with a
+        // fresh pending element so a later gesture can unlock again.
+        if (this.current) {
+          this.bag.requeue(this.current);
+          this.current = null;
         }
+        this.setPlayback("idle");
+        void this.playInitial();
         return this.state;
       })
       .finally(() => {
@@ -127,23 +130,12 @@ export class SoundtrackController {
   }
 
   handleOnline(): void {
-    if (this.stopped || this.starting) {
+    if (this.starting) {
       return;
     }
     this.clearRetryTimer();
     this.retryDelayMs = RETRY_BASE_MS;
     this.recover();
-  }
-
-  stop(): void {
-    if (this.stopped) {
-      return;
-    }
-    this.stopped = true;
-    this.clearCrossfadeTimer();
-    this.clearRetryTimer();
-    this.unlocking = false;
-    this.player.destroy();
   }
 
   getState(): SoundtrackState {
@@ -156,7 +148,7 @@ export class SoundtrackController {
     }
     this.starting = true;
     try {
-      while (!this.stopped) {
+      for (;;) {
         const track = this.bag.draw();
         if (!track) {
           this.enterRetry();
@@ -177,7 +169,7 @@ export class SoundtrackController {
   }
 
   private async advance(trigger: "crossfade" | "ended"): Promise<void> {
-    if (this.stopped || this.advancing) {
+    if (this.advancing) {
       return;
     }
     this.advancing = true;
@@ -190,7 +182,7 @@ export class SoundtrackController {
   }
 
   private async playNextAvailable(crossfadeMs: number, idleWhenExhausted: boolean): Promise<void> {
-    while (!this.stopped) {
+    for (;;) {
       const track = await this.takeNextTrack();
       if (!track) {
         if (idleWhenExhausted) {
@@ -214,9 +206,6 @@ export class SoundtrackController {
   private async attemptPlay(track: Track, crossfadeMs: number): Promise<AttemptOutcome> {
     try {
       const result = await this.player.play(track, crossfadeMs);
-      if (this.stopped) {
-        return "failed";
-      }
       if (result === "blocked") {
         this.current = track;
         this.setPlayback("blocked");
@@ -233,9 +222,6 @@ export class SoundtrackController {
       this.preloadNext();
       return "playing";
     } catch {
-      if (this.stopped) {
-        return "failed";
-      }
       this.bag.requeue(track);
       this.failureStreak += 1;
       return "failed";
@@ -253,7 +239,7 @@ export class SoundtrackController {
     if (verifiedWhileWaiting) {
       return verifiedWhileWaiting;
     }
-    if (this.stopped || this.failureStreak >= this.tracks.length) {
+    if (this.failureStreak >= this.tracks.length) {
       return null;
     }
 
@@ -264,10 +250,6 @@ export class SoundtrackController {
     return this.consumePreloaded();
   }
 
-  private isStopped(): boolean {
-    return this.stopped;
-  }
-
   private consumePreloaded(): Track | null {
     const track = this.preloaded;
     this.preloaded = null;
@@ -275,7 +257,7 @@ export class SoundtrackController {
   }
 
   private preloadNext(): void {
-    if (this.stopped || this.preloaded || this.preloadInFlight) {
+    if (this.preloaded || this.preloadInFlight) {
       return;
     }
     const promise = this.runPreload();
@@ -288,7 +270,7 @@ export class SoundtrackController {
   }
 
   private async runPreload(): Promise<void> {
-    while (!this.stopped && !this.preloaded) {
+    while (!this.preloaded) {
       if (this.failureStreak >= this.tracks.length) {
         this.enterRetry();
         return;
@@ -308,10 +290,6 @@ export class SoundtrackController {
         continue;
       }
 
-      if (this.isStopped()) {
-        this.bag.requeue(candidate);
-        return;
-      }
       this.preloaded = candidate;
       this.failureStreak = 0;
       this.retryDelayMs = RETRY_BASE_MS;
@@ -348,7 +326,7 @@ export class SoundtrackController {
   }
 
   private enterRetry(): void {
-    if (this.stopped || this.tracks.length === 0 || this.retryTimer !== null) {
+    if (this.tracks.length === 0 || this.retryTimer !== null) {
       return;
     }
     const delay = this.retryDelayMs;
@@ -367,7 +345,7 @@ export class SoundtrackController {
   }
 
   private recover(): void {
-    if (this.stopped || this.starting || this.state.playback === "blocked") {
+    if (this.starting || this.state.playback === "blocked") {
       return;
     }
     this.failureStreak = 0;
@@ -383,9 +361,6 @@ export class SoundtrackController {
   }
 
   private handlePlaybackError(_error: unknown): void {
-    if (this.stopped) {
-      return;
-    }
     this.clearCrossfadeTimer();
     this.failureStreak = 0;
     void this.advance("ended");

@@ -75,7 +75,11 @@ export class HtmlAudioSoundtrackPlayer implements SoundtrackPlayer {
     const element = this.takeElement(track);
     const previous = this.active;
     const shouldFade = crossfadeMs > 0 && previous !== null && previous.element !== element;
+    const stale = this.pending;
     this.pending = null;
+    if (stale && stale.element !== element) {
+      this.disposeElement(stale.element);
+    }
     element.volume = shouldFade ? 0 : 1;
 
     try {
@@ -125,7 +129,9 @@ export class HtmlAudioSoundtrackPlayer implements SoundtrackPlayer {
       if (isAutoplayBlocked(error)) {
         return "blocked";
       }
-      this.pending = null;
+      if (this.pending === pending) {
+        this.pending = null;
+      }
       this.disposeElement(pending.element);
       throw error instanceof Error ? error : new Error("Audio playback failed");
     }
@@ -134,7 +140,9 @@ export class HtmlAudioSoundtrackPlayer implements SoundtrackPlayer {
       return "playing";
     }
 
-    this.pending = null;
+    if (this.pending === pending) {
+      this.pending = null;
+    }
     if (this.active && this.active.element !== pending.element) {
       this.disposeElement(this.active.element);
     }
