@@ -93,6 +93,15 @@ export interface Track {
 
 export type SoundtrackPlayback = "playing" | "blocked";
 
+export type SoundtrackStatus = SoundtrackPlayback | "idle";
+
+export interface SoundtrackState {
+  currentTrack: Track | null;
+  playback: SoundtrackStatus;
+  /** Whether the subtle Czech autoplay-unlock hint pill must be visible. */
+  hintVisible: boolean;
+}
+
 export interface SoundtrackPlayer {
   preload(track: Track): Promise<void>;
   play(track: Track, crossfadeMs: number): Promise<SoundtrackPlayback>;

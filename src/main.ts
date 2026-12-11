@@ -1,18 +1,23 @@
 import "./styles.css";
 import { CATALOG } from "./catalog.js";
 import type { Overlay } from "./contracts.js";
+import { HtmlAudioSoundtrackPlayer } from "./audio/html-audio-player.js";
+import { SoundtrackController } from "./audio/soundtrack.js";
+import { SOUNDTRACK_TRACKS } from "./audio/tracks.js";
 import { HlsVideoSlotFactory } from "./video/hls-video-slot.js";
 import {
   renderDwellProgress,
   renderOverlay,
   renderTotalOutage,
 } from "./ui/overlay.js";
+import { renderSoundtrackHint } from "./ui/soundtrack-hint.js";
 import { ViewerController } from "./viewer/viewer.js";
 
 const stage = document.querySelector<HTMLElement>("#stage");
 const overlayRoot = document.querySelector<HTMLElement>("#overlay-root");
+const soundtrackHintRoot = document.querySelector<HTMLElement>("#soundtrack-hint-root");
 
-if (!stage || !overlayRoot) {
+if (!stage || !overlayRoot || !soundtrackHintRoot) {
   throw new Error("Mountain Panorama root elements are missing");
 }
 
@@ -42,11 +47,51 @@ const viewer = new ViewerController({
   },
 });
 
+let unlockArmed = false;
+
+function unlockOnGesture(): void {
+  void soundtrack.unlock();
+}
+
+function armUnlockListeners(): void {
+  if (unlockArmed) {
+    return;
+  }
+  unlockArmed = true;
+  document.addEventListener("pointerdown", unlockOnGesture);
+  document.addEventListener("keydown", unlockOnGesture);
+}
+
+function disarmUnlockListeners(): void {
+  if (!unlockArmed) {
+    return;
+  }
+  unlockArmed = false;
+  document.removeEventListener("pointerdown", unlockOnGesture);
+  document.removeEventListener("keydown", unlockOnGesture);
+}
+
+const soundtrack = new SoundtrackController({
+  onState: (state) => {
+    renderSoundtrackHint(soundtrackHintRoot, state);
+    if (state.hintVisible) {
+      armUnlockListeners();
+    } else {
+      disarmUnlockListeners();
+    }
+  },
+  player: new HtmlAudioSoundtrackPlayer(),
+  rng: Math.random,
+  tracks: SOUNDTRACK_TRACKS,
+});
+
 window.addEventListener("online", () => {
   viewer.handleOnline();
+  soundtrack.handleOnline();
 });
 window.addEventListener("offline", () => {
   viewer.handleOffline();
 });
 
 viewer.start();
+soundtrack.start();
