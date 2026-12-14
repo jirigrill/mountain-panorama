@@ -329,7 +329,6 @@ export class ViewerController {
       this.hiddenPaused = false;
       this.pausedSpot = null;
       if (this.offline) {
-        this.pausedIndex = index;
         this.enterTotalOutage();
         return;
       }
@@ -598,6 +597,10 @@ export class ViewerController {
   }
 
   private continueActiveTour(): void {
+    if (this.hidden) {
+      this.pauseForHidden();
+      return;
+    }
     if (this.active && this.state.streamHealth === "live") {
       if (this.dwellElapsed) {
         this.startDwell();

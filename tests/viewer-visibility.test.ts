@@ -298,6 +298,37 @@ describe("ViewerController visibility lifecycle", () => {
     viewer.stop();
   });
 
+  it("pauses instead of entering total outage when a resumed Spot hits its dwell deadline while hidden", () => {
+    const catalog = twoSpotCatalog();
+    const { fake, viewer } = createViewer(catalog);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
+    // Every other Spot is now cooling for the first 5 minute step.
+    handlersFor(fake.at(1)).onError(new Error("B cooling"));
+
+    viewer.handleVisibilityChange(true);
+    vi.advanceTimersByTime(HIDDEN_PAUSE_LIMIT_MS);
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
+
+    viewer.handleVisibilityChange(false);
+    const resumed = fake.latest();
+    expect(resumed.feed).toEqual(spotAt(catalog, 0).feed);
+    expect(viewer.getState().streamHealth).toBe("unavailable");
+
+    // Re-hide before the resumed Spot confirms onLive, then let its dwell expire.
+    viewer.handleVisibilityChange(true);
+    vi.advanceTimersByTime(DWELL_MS + 1);
+
+    expect(resumed.destroyed).toBe(true);
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
+    expect(viewer.getState().overlay?.name).toBe(spotAt(catalog, 0).name);
+    expect(viewer.getState().totalOutage).toBe(false);
+
+    viewer.stop();
+  });
+
   it("suspends total-outage retries while hidden and probes immediately on return", () => {
     const catalog = twoSpotCatalog();
     const { fake, viewer } = createViewer(catalog);
