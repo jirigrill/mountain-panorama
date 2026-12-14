@@ -29,6 +29,8 @@ export const STALL_TIMEOUT_MS = 5_000;
 export const COOLDOWN_STEPS_MS = [5 * 60_000, 15 * 60_000, 30 * 60_000] as const;
 /** Total-outage retry backoff when every Spot is unavailable. */
 export const OUTAGE_BACKOFF_STEPS_MS = [15_000, 30_000, 60_000] as const;
+/** A hidden tab keeps playing this long before video playback is fully paused. */
+export const HIDDEN_PAUSE_LIMIT_MS = 60_000;
 /** A Conditions request that has not settled by then is aborted and ignored. */
 export const CONDITIONS_TIMEOUT_MS = 10_000;
 /** Conditions are reused per Spot for one upstream cache window. */
@@ -149,6 +151,12 @@ export class ViewerController {
   private deadlineTimer: ReturnType<typeof setTimeout> | null = null;
   private progressTimer: ReturnType<typeof setTimeout> | null = null;
   private outageTimer: ReturnType<typeof setTimeout> | null = null;
+  private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+  private hidden = false;
+  private hiddenPaused = false;
+  private offline = false;
+  private pausedSpot: Spot | null = null;
+  private pausedIndex = 0;
   private dwellStartMs = 0;
   private dwellElapsed = false;
   private switching = false;
@@ -164,8 +172,9 @@ export class ViewerController {
     this.onState = deps.onState;
   }
 
-  start(): ViewerState {
+  start(initiallyHidden = false): ViewerState {
     this.stop();
+    this.hidden = initiallyHidden;
 
     const spot = this.catalog[0] ?? null;
     if (!spot) {
@@ -173,8 +182,29 @@ export class ViewerController {
       return this.state;
     }
 
+    if (initiallyHidden) {
+      this.hiddenPaused = true;
+      this.pausedSpot = spot;
+      this.pausedIndex = 0;
+      const conditions = this.cachedConditions(spot);
+      this.emit({
+        spot,
+        overlay: createOverlay(spot, conditions),
+        streamHealth: "unavailable",
+        conditions,
+        dwellProgress: 0,
+        totalOutage: false,
+      });
+      return this.state;
+    }
+
+    this.startActiveSpot(spot, 0);
+    return this.state;
+  }
+
+  private startActiveSpot(spot: Spot, index: number): void {
     const slot = this.slots.create();
-    this.active = { slot, spot, index: 0 };
+    this.active = { slot, spot, index };
     slot.activate?.();
 
     const conditions = this.cachedConditions(spot);
@@ -190,14 +220,13 @@ export class ViewerController {
     this.startDwell();
     this.prefetchConditions(spot);
     this.loadSlot(slot, spot.feed, false);
-
-    return this.state;
   }
 
   stop(): void {
     this.clearDwellTimers();
     this.stopProgress();
     this.clearOutageTimer();
+    this.clearHiddenTimer();
     this.clearConditionsRequests();
 
     for (const [timer, slot] of this.pendingTeardown) {
@@ -224,6 +253,11 @@ export class ViewerController {
     this.totalOutage = false;
     this.outageAttempt = 0;
     this.outageNextIndex = 0;
+    this.hidden = false;
+    this.hiddenPaused = false;
+    this.offline = false;
+    this.pausedSpot = null;
+    this.pausedIndex = 0;
   }
 
   getState(): ViewerState {
@@ -232,9 +266,122 @@ export class ViewerController {
 
   /** Called by the browser online listener to retry immediately after an outage. */
   handleOnline(): void {
-    if (!this.totalOutage) {
+    this.offline = false;
+    if (this.hidden || !this.totalOutage) {
       return;
     }
+    this.retryOutageImmediately();
+  }
+
+  /** Called by the browser offline listener so a dropped network never leaves a frozen frame. */
+  handleOffline(): void {
+    this.offline = true;
+    if (this.hidden) {
+      if (!this.totalOutage) {
+        this.pauseForHidden();
+      }
+      return;
+    }
+    this.enterTotalOutage();
+  }
+
+  /**
+   * Called by the browser visibilitychange listener. The first hidden phase
+   * keeps the tour running for quick tab switches; a failed slot or the 60 s
+   * cap then releases every video slot while retaining the current Overlay.
+   */
+  handleVisibilityChange(hidden: boolean): void {
+    if (hidden === this.hidden) {
+      return;
+    }
+    this.hidden = hidden;
+    if (hidden) {
+      this.handleHidden();
+      return;
+    }
+    this.handleVisible();
+  }
+
+  private handleHidden(): void {
+    this.clearHiddenTimer();
+    if (this.totalOutage) {
+      this.clearOutageTimer();
+      if (this.standby) {
+        this.destroySlot(this.standby.slot);
+        this.standby = null;
+      }
+      return;
+    }
+    if (this.hiddenPaused) {
+      return;
+    }
+    this.hiddenTimer = setTimeout(() => {
+      this.hiddenTimer = null;
+      this.pauseForHidden();
+    }, HIDDEN_PAUSE_LIMIT_MS);
+  }
+
+  private handleVisible(): void {
+    this.clearHiddenTimer();
+    if (this.hiddenPaused) {
+      const spot = this.pausedSpot;
+      const index = this.pausedIndex;
+      this.hiddenPaused = false;
+      this.pausedSpot = null;
+      if (this.offline) {
+        this.pausedIndex = index;
+        this.enterTotalOutage();
+        return;
+      }
+      if (spot) {
+        this.startActiveSpot(spot, index);
+      }
+      return;
+    }
+    if (this.totalOutage && !this.offline) {
+      this.retryOutageImmediately();
+    }
+  }
+
+  private pauseForHidden(): void {
+    if (!this.hidden || this.hiddenPaused || this.totalOutage) {
+      return;
+    }
+    this.hiddenPaused = true;
+    this.clearHiddenTimer();
+    this.clearDwellTimers();
+    this.stopProgress();
+    this.clearOutageTimer();
+
+    const current = this.active ?? this.standby;
+    if (current) {
+      this.pausedSpot = current.spot;
+      this.pausedIndex = current.index;
+    }
+
+    if (this.active) {
+      this.destroySlot(this.active.slot);
+      this.active = null;
+    }
+    if (this.standby) {
+      this.destroySlot(this.standby.slot);
+      this.standby = null;
+    }
+    for (const [timer, slot] of this.pendingTeardown) {
+      clearTimeout(timer);
+      this.destroySlot(slot);
+    }
+    this.pendingTeardown.clear();
+    for (const slot of [...this.slotTimers.keys()]) {
+      this.destroySlot(slot);
+    }
+
+    this.switching = false;
+    this.dwellElapsed = false;
+    this.emit({ ...this.state, dwellProgress: 0, totalOutage: false });
+  }
+
+  private retryOutageImmediately(): void {
     this.clearOutageTimer();
     this.outageAttempt = 0;
     if (this.standby) {
@@ -242,11 +389,6 @@ export class ViewerController {
       this.standby = null;
     }
     this.attemptOutageRetry();
-  }
-
-  /** Called by the browser offline listener so a dropped network never leaves a frozen frame. */
-  handleOffline(): void {
-    this.enterTotalOutage();
   }
 
   private createHandlers(slot: VideoSlot): VideoSlotHandlers {
@@ -372,6 +514,11 @@ export class ViewerController {
     }
     timers.failed = true;
     this.clearSlotTimers(slot);
+
+    if (this.hidden) {
+      this.pauseForHidden();
+      return;
+    }
 
     const active = this.active;
     if (active?.slot === slot) {
@@ -545,7 +692,7 @@ export class ViewerController {
       return;
     }
 
-    const activeIndex = this.active?.index ?? 0;
+    const activeIndex = this.active?.index ?? this.pausedIndex;
     this.totalOutage = true;
     this.switching = false;
     this.dwellElapsed = false;
@@ -570,6 +717,8 @@ export class ViewerController {
     this.outageAttempt = 0;
     this.outageNextIndex =
       this.catalog.length === 0 ? 0 : (activeIndex + 1) % this.catalog.length;
+    this.hiddenPaused = false;
+    this.pausedSpot = null;
 
     this.emit({
       spot: null,
@@ -579,7 +728,9 @@ export class ViewerController {
       dwellProgress: 0,
       totalOutage: true,
     });
-    this.scheduleOutageRetry();
+    if (!this.hidden) {
+      this.scheduleOutageRetry();
+    }
   }
 
   private scheduleOutageRetry(): void {
@@ -616,6 +767,13 @@ export class ViewerController {
     if (this.outageTimer !== null) {
       clearTimeout(this.outageTimer);
       this.outageTimer = null;
+    }
+  }
+
+  private clearHiddenTimer(): void {
+    if (this.hiddenTimer !== null) {
+      clearTimeout(this.hiddenTimer);
+      this.hiddenTimer = null;
     }
   }
 
