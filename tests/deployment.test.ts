@@ -6,6 +6,7 @@ interface WranglerConfig {
   main?: string;
   compatibility_date?: string;
   workers_dev?: boolean;
+  preview_urls?: boolean;
   cache?: {
     enabled?: boolean;
   };
@@ -50,6 +51,7 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
     });
     expect(wrangler.compatibility_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(wrangler.workers_dev).toBe(true);
+    expect(wrangler.preview_urls).toBe(true);
     expect(wrangler.cache).toEqual({ enabled: true });
     expect(wrangler.vars).toBeUndefined();
     expect(wrangler.kv_namespaces).toBeUndefined();
@@ -70,6 +72,7 @@ describe("README maintenance documentation", () => {
       "pnpm verify",
       "pnpm run deploy",
       "pnpm exec wrangler login",
+      "pnpm exec wrangler versions upload",
     ]) {
       expect(readme).toContain(command);
     }

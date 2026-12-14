@@ -32,8 +32,14 @@ stateless Worker in `src/worker.ts`. Configuration lives in `wrangler.jsonc`; no
 variables or secrets are required, and v1 targets the default `*.workers.dev` URL.
 
 **Cloudflare Git integration:** connect the repository in the Cloudflare dashboard, select
-the `main` branch, and use `pnpm exec vite build` as the build command and `pnpm run deploy`
-as the deploy command. Pushes to `main` then deploy automatically.
+the `main` branch, and configure:
+
+- **Build command:** `pnpm exec vite build`
+- **Deploy command:** `pnpm exec wrangler deploy`
+- **Non-production branch deploy command:** `pnpm exec wrangler versions upload`
+
+Pushes to `main` deploy to production automatically, and pull requests receive Preview URLs
+(`preview_urls: true` in `wrangler.jsonc`) without affecting production.
 
 **Manual fallback:** authenticate once with `pnpm exec wrangler login`, then run the same
 build-and-deploy script locally:
