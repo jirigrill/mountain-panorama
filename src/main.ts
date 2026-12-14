@@ -105,6 +105,9 @@ window.addEventListener("online", () => {
 window.addEventListener("offline", () => {
   viewer.handleOffline();
 });
+document.addEventListener("visibilitychange", () => {
+  viewer.handleVisibilityChange(document.hidden);
+});
 
-viewer.start();
+viewer.start(document.hidden);
 soundtrack.start();
