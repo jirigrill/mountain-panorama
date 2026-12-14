@@ -1,4 +1,4 @@
-import type { Conditions, FetchFn, Spot } from "../contracts.js";
+import type { Conditions, FetchFn, Logger, Spot } from "../contracts.js";
 
 const CONDITIONS_PATH = "/api/conditions";
 
@@ -17,16 +17,43 @@ export async function fetchSpotConditions(
   spot: Spot,
   fetchFn: FetchFn,
   signal: AbortSignal,
+  log?: Logger,
 ): Promise<Conditions | null> {
+  const url = conditionsRequestUrl(spot);
+  const startedAtMs = Date.now();
+  log?.info("conditions.request", { spot: spot.id, url });
+
   try {
-    const response = await fetchFn(conditionsRequestUrl(spot), { signal });
+    const response = await fetchFn(url, { signal });
+    const durationMs = Date.now() - startedAtMs;
     if (!response.ok) {
+      log?.warn("conditions.response", {
+        spot: spot.id,
+        url,
+        status: response.status,
+        durationMs,
+      });
       void response.body?.cancel().catch((error: unknown) => error);
       return null;
     }
     const payload: unknown = await response.json();
-    return mapConditions(payload);
+    const conditions = mapConditions(payload);
+    log?.info("conditions.response", {
+      spot: spot.id,
+      url,
+      status: response.status,
+      durationMs,
+      cacheControl: response.headers.get("cache-control"),
+      conditions,
+    });
+    return conditions;
   } catch {
+    log?.warn("conditions.error", {
+      spot: spot.id,
+      url,
+      aborted: signal.aborted,
+      durationMs: Date.now() - startedAtMs,
+    });
     return null;
   }
 }

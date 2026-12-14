@@ -2,6 +2,7 @@ import type {
   Catalog,
   Conditions,
   FetchFn,
+  Logger,
   Overlay,
   Spot,
   VideoFeed,
@@ -50,6 +51,7 @@ export interface ViewerControllerDeps {
   slots: VideoSlotFactory;
   fetch: FetchFn;
   onState?: (state: ViewerState) => void;
+  log?: Logger;
 }
 
 interface ActiveSlot {
@@ -140,6 +142,7 @@ export class ViewerController {
   private readonly slots: VideoSlotFactory;
   private readonly fetchFn: FetchFn;
   private readonly onState: ((state: ViewerState) => void) | undefined;
+  private readonly log: Logger | undefined;
   private readonly pendingTeardown = new Map<ReturnType<typeof setTimeout>, VideoSlot>();
   private readonly conditionsCache = new Map<string, CachedConditions>();
   private readonly pendingConditions = new Map<string, PendingConditions>();
@@ -170,6 +173,7 @@ export class ViewerController {
     this.slots = deps.slots;
     this.fetchFn = deps.fetch;
     this.onState = deps.onState;
+    this.log = deps.log;
   }
 
   start(initiallyHidden = false): ViewerState {
@@ -206,6 +210,11 @@ export class ViewerController {
     const slot = this.slots.create();
     this.active = { slot, spot, index };
     slot.activate?.();
+    this.log?.info("spot.show", {
+      spot: spot.id,
+      name: spot.name,
+      region: spot.region,
+    });
 
     const conditions = this.cachedConditions(spot);
     this.emit({
@@ -435,6 +444,7 @@ export class ViewerController {
 
     if (this.active?.slot === slot) {
       this.resetSpotHealth(this.active.spot);
+      this.log?.info("stream.live", { spot: this.active.spot.id, role: "active" });
       if (this.state.streamHealth !== "live") {
         this.emit({ ...this.state, streamHealth: "live" });
       }
@@ -447,6 +457,7 @@ export class ViewerController {
     }
     standby.ready = true;
     this.resetSpotHealth(standby.spot);
+    this.log?.info("stream.live", { spot: standby.spot.id, role: "standby" });
     if (this.totalOutage || this.dwellElapsed || this.switching) {
       this.commitIfReady();
     }
@@ -475,10 +486,21 @@ export class ViewerController {
     if (timers.stallTimer !== null) {
       return;
     }
+    this.logSlotStall(slot);
     timers.stallTimer = setTimeout(() => {
       timers.stallTimer = null;
       this.handleSlotFailure(slot);
     }, STALL_TIMEOUT_MS);
+  }
+
+  private logSlotStall(slot: VideoSlot): void {
+    const entry = this.active?.slot === slot ? this.active : this.standby;
+    if (entry?.slot === slot) {
+      this.log?.warn("stream.stall", {
+        spot: entry.spot.id,
+        role: this.active?.slot === slot ? "active" : "standby",
+      });
+    }
   }
 
   private handleRecovered(slot: VideoSlot): void {
@@ -489,6 +511,7 @@ export class ViewerController {
 
     if (this.active?.slot === slot) {
       this.resetSpotHealth(this.active.spot);
+      this.log?.info("stream.recovered", { spot: this.active.spot.id, role: "active" });
       if (this.state.streamHealth !== "live") {
         this.emit({ ...this.state, streamHealth: "live" });
       }
@@ -501,6 +524,7 @@ export class ViewerController {
     }
     standby.ready = true;
     this.resetSpotHealth(standby.spot);
+    this.log?.info("stream.recovered", { spot: standby.spot.id, role: "standby" });
     if (this.totalOutage || this.dwellElapsed || this.switching) {
       this.commitIfReady();
     }
@@ -521,6 +545,7 @@ export class ViewerController {
 
     const active = this.active;
     if (active?.slot === slot) {
+      this.log?.warn("stream.unavailable", { spot: active.spot.id, role: "active" });
       this.markSpotUnavailable(active.spot);
       this.emit({ ...this.state, streamHealth: "unavailable" });
       this.handleActiveUnavailable();
@@ -529,6 +554,7 @@ export class ViewerController {
 
     const standby = this.standby;
     if (standby?.slot === slot) {
+      this.log?.warn("stream.unavailable", { spot: standby.spot.id, role: "standby" });
       this.markSpotUnavailable(standby.spot);
       this.standby = null;
       this.destroySlot(slot);
@@ -591,6 +617,7 @@ export class ViewerController {
 
     const slot = this.slots.create();
     this.standby = { slot, spot, index, ready: false };
+    this.log?.info("spot.preload", { spot: spot.id, name: spot.name });
     this.loadSlot(slot, spot.feed);
     this.prefetchConditions(spot);
     return true;
@@ -673,6 +700,12 @@ export class ViewerController {
 
     this.active = { slot: standby.slot, spot: standby.spot, index: standby.index };
     standby.slot.activate?.();
+    this.log?.info("spot.show", {
+      spot: standby.spot.id,
+      name: standby.spot.name,
+      region: standby.spot.region,
+      from: outgoing?.spot.id ?? null,
+    });
     if (outgoing) {
       outgoing.slot.deactivate?.();
       this.scheduleTeardown(outgoing.slot);
@@ -697,6 +730,7 @@ export class ViewerController {
 
     const activeIndex = this.active?.index ?? this.pausedIndex;
     this.totalOutage = true;
+    this.log?.warn("viewer.total_outage");
     this.switching = false;
     this.dwellElapsed = false;
     this.clearDwellTimers();
@@ -762,6 +796,7 @@ export class ViewerController {
 
     const slot = this.slots.create();
     this.standby = { slot, spot, index, ready: false };
+    this.log?.info("spot.preload", { spot: spot.id, name: spot.name });
     this.loadSlot(slot, spot.feed);
     this.prefetchConditions(spot);
   }
@@ -827,7 +862,16 @@ export class ViewerController {
   }
 
   private prefetchConditions(spot: Spot): void {
-    if (this.cachedConditions(spot) !== null || this.pendingConditions.has(spot.id)) {
+    const cached = this.cachedConditionsEntry(spot);
+    if (cached !== null) {
+      this.log?.info("conditions.cache_hit", {
+        spot: spot.id,
+        ageMs: Date.now() - cached.cachedAtMs,
+        ttlMs: CONDITIONS_CACHE_TTL_MS,
+      });
+      return;
+    }
+    if (this.pendingConditions.has(spot.id)) {
       return;
     }
 
@@ -840,22 +884,28 @@ export class ViewerController {
     }, CONDITIONS_TIMEOUT_MS);
     this.pendingConditions.set(spot.id, { controller, timer });
 
-    void fetchSpotConditions(spot, this.fetchFn, controller.signal).then((conditions) => {
-      const pending = this.pendingConditions.get(spot.id);
-      if (pending?.controller !== controller) {
-        return;
-      }
-      this.pendingConditions.delete(spot.id);
-      clearTimeout(timer);
-      if (conditions === null || controller.signal.aborted) {
-        return;
-      }
-      this.storeConditions(spot, conditions);
-      this.applyConditions(spot, conditions);
-    });
+    void fetchSpotConditions(spot, this.fetchFn, controller.signal, this.log).then(
+      (conditions) => {
+        const pending = this.pendingConditions.get(spot.id);
+        if (pending?.controller !== controller) {
+          return;
+        }
+        this.pendingConditions.delete(spot.id);
+        clearTimeout(timer);
+        if (conditions === null || controller.signal.aborted) {
+          return;
+        }
+        this.storeConditions(spot, conditions);
+        this.applyConditions(spot, conditions);
+      },
+    );
   }
 
   private cachedConditions(spot: Spot): Conditions | null {
+    return this.cachedConditionsEntry(spot)?.conditions ?? null;
+  }
+
+  private cachedConditionsEntry(spot: Spot): CachedConditions | null {
     const cached = this.conditionsCache.get(spot.id);
     if (!cached) {
       return null;
@@ -864,7 +914,7 @@ export class ViewerController {
       this.conditionsCache.delete(spot.id);
       return null;
     }
-    return cached.conditions;
+    return cached;
   }
 
   private storeConditions(spot: Spot, conditions: Conditions): void {

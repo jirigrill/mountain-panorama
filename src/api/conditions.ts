@@ -1,5 +1,5 @@
 import { CATALOG } from "../catalog.js";
-import type { Conditions, FetchFn, Spot } from "../contracts.js";
+import type { Conditions, FetchFn, Logger, Spot } from "../contracts.js";
 import {
   chmiDataUrl,
   czechWeatherCondition,
@@ -14,6 +14,7 @@ import {
 
 export interface ApiDeps {
   fetch: FetchFn;
+  log?: Logger;
 }
 
 const CONDITIONS_PATH = "/api/conditions";
@@ -38,12 +39,30 @@ export async function handleApiRequest(
   request: Request,
   deps: ApiDeps,
 ): Promise<Response> {
+  const startedAtMs = Date.now();
   const url = new URL(request.url);
+  const path = `${url.pathname}${url.search}`;
+
+  deps.log?.info("api.request", { method: request.method, path });
 
   if (!isConditionsRoute(url.pathname)) {
+    deps.log?.warn("api.response", {
+      method: request.method,
+      path,
+      status: 404,
+      error: "not_found",
+      durationMs: Date.now() - startedAtMs,
+    });
     return errorResponse(404, "not_found", "Unknown API route");
   }
   if (request.method !== "GET") {
+    deps.log?.warn("api.response", {
+      method: request.method,
+      path,
+      status: 405,
+      error: "method_not_allowed",
+      durationMs: Date.now() - startedAtMs,
+    });
     return errorResponse(405, "method_not_allowed", "Only GET is supported", {
       Allow: "GET",
     });
@@ -51,17 +70,53 @@ export async function handleApiRequest(
 
   const resolution = resolveSpot(url.searchParams);
   if (resolution.error !== undefined) {
+    deps.log?.warn("api.response", {
+      method: request.method,
+      path,
+      status: 400,
+      error: resolution.error,
+      durationMs: Date.now() - startedAtMs,
+    });
     return errorResponse(400, resolution.error, resolution.message);
   }
 
-  const conditions = await fetchConditions(resolution.spot, deps.fetch);
+  const conditions = await fetchConditions(resolution.spot, deps.fetch, deps.log);
   const hasMetrics =
     conditions.temperatureC !== undefined ||
     conditions.snowDepthCm !== undefined ||
     conditions.wind !== undefined ||
     conditions.weatherCondition !== undefined;
+  const cacheControl = hasMetrics ? CACHE_CONTROL : NO_STORE;
 
-  return jsonResponse(conditions, 200, hasMetrics ? CACHE_CONTROL : NO_STORE);
+  deps.log?.info("api.response", {
+    method: request.method,
+    path,
+    spot: resolution.spot.id,
+    status: 200,
+    durationMs: Date.now() - startedAtMs,
+    source: "chmi-live",
+    cacheControl,
+    conditions: summarizeConditions(conditions),
+  });
+
+  return jsonResponse(conditions, 200, cacheControl);
+}
+
+function summarizeConditions(conditions: Conditions): Record<string, unknown> {
+  const summary: Record<string, unknown> = {};
+  if (conditions.temperatureC !== undefined) {
+    summary.temperatureC = conditions.temperatureC;
+  }
+  if (conditions.snowDepthCm !== undefined) {
+    summary.snowDepthCm = conditions.snowDepthCm;
+  }
+  if (conditions.wind !== undefined) {
+    summary.wind = conditions.wind;
+  }
+  if (conditions.weatherCondition !== undefined) {
+    summary.weatherCondition = conditions.weatherCondition;
+  }
+  return summary;
 }
 
 type SpotResolution =
@@ -108,7 +163,11 @@ function resolveSpot(params: URLSearchParams): SpotResolution {
     : { spot };
 }
 
-async function fetchConditions(spot: Spot, fetchFn: FetchFn): Promise<Conditions> {
+async function fetchConditions(
+  spot: Spot,
+  fetchFn: FetchFn,
+  log?: Logger,
+): Promise<Conditions> {
   const nowMs = Date.now();
   const dateStamp = pragueDateStamp(nowMs);
   const deadline = nowMs + UPSTREAM_TIMEOUT_MS;
@@ -119,14 +178,14 @@ async function fetchConditions(spot: Spot, fetchFn: FetchFn): Promise<Conditions
   for (const stationId of new Set([weatherStationId, snowStationId])) {
     tenMinuteRequests.set(
       stationId,
-      fetchChmiFile("10m", stationId, dateStamp, fetchFn, deadline),
+      fetchChmiFile("10m", stationId, dateStamp, fetchFn, deadline, log),
     );
   }
 
   const [weatherPayload, snowPayload, synopticPayload] = await Promise.all([
     tenMinuteRequests.get(weatherStationId),
     tenMinuteRequests.get(snowStationId),
-    fetchChmiFile("1h", weatherStationId, dateStamp, fetchFn, deadline),
+    fetchChmiFile("1h", weatherStationId, dateStamp, fetchFn, deadline, log),
   ]);
 
   const weather = freshObservations(
@@ -196,11 +255,13 @@ async function fetchChmiFile(
   dateStamp: string,
   fetchFn: FetchFn,
   deadline: number,
+  log?: Logger,
 ): Promise<unknown> {
   const current = await fetchChmiJson(
     chmiDataUrl(kind, stationId, dateStamp),
     fetchFn,
     deadline,
+    log,
   );
   if (current.status === "ok") {
     return current.payload;
@@ -212,6 +273,7 @@ async function fetchChmiFile(
     chmiDataUrl(kind, stationId, previousDateStamp(dateStamp)),
     fetchFn,
     deadline,
+    log,
   );
   return previous.status === "ok" ? previous.payload : null;
 }
@@ -220,7 +282,9 @@ async function fetchChmiJson(
   url: string,
   fetchFn: FetchFn,
   deadline: number,
+  log?: Logger,
 ): Promise<ChmiFetchResult> {
+  const startedAtMs = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
@@ -228,14 +292,23 @@ async function fetchChmiJson(
 
   try {
     const response = await fetchFn(url, { signal: controller.signal });
+    const durationMs = Date.now() - startedAtMs;
     if (!response.ok) {
+      log?.warn("chmi.fetch", { url, status: response.status, durationMs });
       void response.body?.cancel().catch((error: unknown) => error);
       return {
         status: response.status === 404 ? "not_found" : "error",
       };
     }
-    return { status: "ok", payload: (await response.json()) as unknown };
+    const payload = (await response.json()) as unknown;
+    log?.info("chmi.fetch", { url, status: response.status, durationMs });
+    return { status: "ok", payload };
   } catch {
+    log?.warn("chmi.fetch", {
+      url,
+      error: controller.signal.aborted ? "timeout" : "network_or_json",
+      durationMs: Date.now() - startedAtMs,
+    });
     return { status: "error" };
   } finally {
     clearTimeout(timer);

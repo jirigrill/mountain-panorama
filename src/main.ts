@@ -1,6 +1,7 @@
 import "./styles.css";
 import { CATALOG } from "./catalog.js";
-import type { Overlay } from "./contracts.js";
+import type { Overlay, SoundtrackState } from "./contracts.js";
+import { createConsoleLogger } from "./logger.js";
 import { HtmlAudioSoundtrackPlayer } from "./audio/html-audio-player.js";
 import { SoundtrackController } from "./audio/soundtrack.js";
 import { SOUNDTRACK_TRACKS } from "./audio/tracks.js";
@@ -24,11 +25,13 @@ if (!stage || !overlayRoot || !soundtrackHintRoot) {
 
 let renderedOverlay: Overlay | null | undefined;
 let outageRendered = false;
+const log = createConsoleLogger("frontend");
 
 const viewer = new ViewerController({
   catalog: CATALOG,
   slots: new HlsVideoSlotFactory(stage),
   fetch,
+  log,
   onState: (state) => {
     if (state.totalOutage) {
       if (!outageRendered) {
@@ -84,8 +87,22 @@ function disarmUnlockListeners(): void {
   document.removeEventListener("keydown", unlockOnGesture);
 }
 
+let lastSoundtrackState: SoundtrackState | null = null;
+
 const soundtrack = new SoundtrackController({
   onState: (state) => {
+    if (
+      lastSoundtrackState?.currentTrack?.id !== state.currentTrack?.id ||
+      lastSoundtrackState?.playback !== state.playback ||
+      lastSoundtrackState.hintVisible !== state.hintVisible
+    ) {
+      lastSoundtrackState = state;
+      log.info("soundtrack.state", {
+        track: state.currentTrack?.title ?? null,
+        playback: state.playback,
+        hintVisible: state.hintVisible,
+      });
+    }
     renderSoundtrackHint(soundtrackHintRoot, state);
     if (state.hintVisible) {
       armUnlockListeners();
@@ -99,13 +116,16 @@ const soundtrack = new SoundtrackController({
 });
 
 window.addEventListener("online", () => {
+  log.info("network.online");
   viewer.handleOnline();
   soundtrack.handleOnline();
 });
 window.addEventListener("offline", () => {
+  log.warn("network.offline");
   viewer.handleOffline();
 });
 document.addEventListener("visibilitychange", () => {
+  log.info("tab.visibility", { hidden: document.hidden });
   viewer.handleVisibilityChange(document.hidden);
 });
 

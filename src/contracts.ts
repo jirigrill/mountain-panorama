@@ -5,6 +5,11 @@ export type FetchFn = typeof fetch;
 
 export type Rng = () => number;
 
+export interface Logger {
+  info(event: string, details?: Readonly<Record<string, unknown>>): void;
+  warn(event: string, details?: Readonly<Record<string, unknown>>): void;
+}
+
 export type Region = "Krkonoše" | "Krušné hory" | "Jeseníky" | "Beskydy";
 
 /** v1 carries an explicit feed-type attribute so future non-live feeds can be added cleanly. */
