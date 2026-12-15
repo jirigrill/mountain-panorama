@@ -5,8 +5,15 @@
   "compatibility_date": "2026-12-11",
   "workers_dev": true,
   "preview_urls": true,
+  "previews": {},
   "cache": {
     "enabled": true
+  },
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    }
   },
   "assets": {
     "directory": "./dist",
