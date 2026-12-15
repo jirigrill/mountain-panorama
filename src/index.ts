@@ -6,6 +6,7 @@ export {
   COOLDOWN_STEPS_MS,
   CROSSFADE_MS,
   CONDITIONS_CACHE_TTL_MS,
+  CONDITIONS_RETRY_COOLDOWN_MS,
   CONDITIONS_TIMEOUT_MS,
   DWELL_MS,
   HIDDEN_PAUSE_LIMIT_MS,
@@ -33,3 +34,10 @@ export { SoundtrackController } from "./audio/soundtrack.js";
 export type { SoundtrackControllerDeps } from "./audio/soundtrack.js";
 export { SOUNDTRACK_TRACKS } from "./audio/tracks.js";
 export { AUTOPLAY_HINT_TEXT, renderSoundtrackHint } from "./ui/soundtrack-hint.js";
+export {
+  createConsoleLogger,
+  createFrontendLogger,
+  createNoopLogger,
+  shouldEnableDebugLogs,
+} from "./logger.js";
+export type { DebugEnvironment } from "./logger.js";

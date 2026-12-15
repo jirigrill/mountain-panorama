@@ -36,6 +36,8 @@ export const HIDDEN_PAUSE_LIMIT_MS = 60_000;
 export const CONDITIONS_TIMEOUT_MS = 10_000;
 /** Conditions are reused per Spot for one upstream cache window. */
 export const CONDITIONS_CACHE_TTL_MS = 10 * 60_000;
+/** Failed or empty Conditions are retried per Spot after this cooldown. */
+export const CONDITIONS_RETRY_COOLDOWN_MS = 60_000;
 
 const EMPTY_STATE: ViewerState = {
   spot: null,
@@ -145,6 +147,7 @@ export class ViewerController {
   private readonly log: Logger | undefined;
   private readonly pendingTeardown = new Map<ReturnType<typeof setTimeout>, VideoSlot>();
   private readonly conditionsCache = new Map<string, CachedConditions>();
+  private readonly conditionsCooldownUntilMs = new Map<string, number>();
   private readonly pendingConditions = new Map<string, PendingConditions>();
   private readonly health = new Map<string, SpotHealth>();
   private readonly slotTimers = new Map<VideoSlot, SlotTimers>();
@@ -257,6 +260,7 @@ export class ViewerController {
     }
 
     this.health.clear();
+    this.conditionsCooldownUntilMs.clear();
     this.switching = false;
     this.dwellElapsed = false;
     this.totalOutage = false;
@@ -360,6 +364,7 @@ export class ViewerController {
     this.clearDwellTimers();
     this.stopProgress();
     this.clearOutageTimer();
+    this.clearConditionsRequests();
 
     const current = this.active ?? this.standby;
     if (current) {
@@ -632,6 +637,7 @@ export class ViewerController {
       if (this.dwellElapsed) {
         this.startDwell();
       }
+      this.prefetchConditions(this.active.spot);
       return;
     }
     this.enterTotalOutage();
@@ -862,6 +868,7 @@ export class ViewerController {
   }
 
   private prefetchConditions(spot: Spot): void {
+    const previous = this.conditionsCache.get(spot.id);
     const cached = this.cachedConditionsEntry(spot);
     if (cached !== null) {
       this.log?.info("conditions.cache_hit", {
@@ -871,16 +878,41 @@ export class ViewerController {
       });
       return;
     }
+    if (
+      previous !== undefined &&
+      this.active?.spot.id === spot.id &&
+      this.state.conditions !== null
+    ) {
+      this.emit({
+        ...this.state,
+        conditions: null,
+        overlay: createOverlay(spot, null),
+      });
+    }
+    const cooldownUntilMs = this.conditionsCooldownUntilMs.get(spot.id);
+    if (cooldownUntilMs !== undefined) {
+      const remainingMs = cooldownUntilMs - Date.now();
+      if (remainingMs > 0) {
+        this.log?.info("conditions.cooldown", {
+          spot: spot.id,
+          remainingMs,
+        });
+        return;
+      }
+      this.conditionsCooldownUntilMs.delete(spot.id);
+    }
     if (this.pendingConditions.has(spot.id)) {
       return;
     }
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      if (this.pendingConditions.get(spot.id)?.controller === controller) {
-        this.pendingConditions.delete(spot.id);
+      if (this.pendingConditions.get(spot.id)?.controller !== controller) {
+        return;
       }
+      this.pendingConditions.delete(spot.id);
       controller.abort();
+      this.recordConditionsFailure(spot);
     }, CONDITIONS_TIMEOUT_MS);
     this.pendingConditions.set(spot.id, { controller, timer });
 
@@ -893,8 +925,10 @@ export class ViewerController {
         this.pendingConditions.delete(spot.id);
         clearTimeout(timer);
         if (conditions === null || controller.signal.aborted) {
+          this.recordConditionsFailure(spot);
           return;
         }
+        this.conditionsCooldownUntilMs.delete(spot.id);
         this.storeConditions(spot, conditions);
         this.applyConditions(spot, conditions);
       },
@@ -915,6 +949,13 @@ export class ViewerController {
       return null;
     }
     return cached;
+  }
+
+  private recordConditionsFailure(spot: Spot): void {
+    this.conditionsCooldownUntilMs.set(
+      spot.id,
+      Date.now() + CONDITIONS_RETRY_COOLDOWN_MS,
+    );
   }
 
   private storeConditions(spot: Spot, conditions: Conditions): void {
@@ -960,29 +1001,35 @@ export class ViewerController {
   }
 
   private tickProgress(): void {
-    if (!this.active) {
+    const active = this.active;
+    if (!active) {
       return;
     }
     const nowMs = Date.now();
+    const conditions = this.cachedConditions(active.spot);
+    let next: ViewerState | null = null;
+    if (conditions === null && this.state.conditions !== null) {
+      next = {
+        ...this.state,
+        conditions: null,
+        overlay: createOverlay(active.spot, null, nowMs),
+      };
+    }
+    const base = next ?? this.state;
     const elapsed = nowMs - this.dwellStartMs;
     const progress = Math.min(1, Math.max(0, elapsed / DWELL_MS));
-    let next: ViewerState | null = null;
-    if (progress !== this.state.dwellProgress) {
-      next = { ...this.state, dwellProgress: progress };
+    if (progress !== base.dwellProgress) {
+      next = { ...base, dwellProgress: progress };
     }
 
     // A retained active Spot has no commit to refresh its Prague clock. Re-emit only
     // when the rendered minute changes so the Overlay reference stays stable otherwise.
-    const overlay = this.state.overlay;
+    const overlay = base.overlay;
     const localTime = formatLocalTime(nowMs);
     if (overlay !== null && overlay.localTime !== localTime) {
       next = {
-        ...(next ?? this.state),
-        overlay: createOverlay(
-          this.active.spot,
-          this.cachedConditions(this.active.spot),
-          nowMs,
-        ),
+        ...(next ?? base),
+        overlay: createOverlay(active.spot, conditions, nowMs),
       };
     }
 

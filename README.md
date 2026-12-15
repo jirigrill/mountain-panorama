@@ -23,6 +23,50 @@ HLS `Spot`s across Krkonoše, Krušné hory, Jeseníky, and Beskydy.
 pnpm verify  # Offline typecheck + lint + Vitest (<5 s, zero network)
 ```
 
+## Debug logging and observability
+
+Frontend browser console logs are silent by default in production builds. They are enabled
+automatically while running the Vite dev server (`import.meta.env.DEV`), or in production
+without redeploying via either:
+
+- `?debug=1` on the page URL, or
+- `localStorage.setItem("panorama:debug", "1")` followed by a reload
+  (`localStorage.removeItem("panorama:debug")` turns them off again).
+
+In debug mode the console emits timestamped events for `VideoFeed`, `Conditions`, and
+`Soundtrack` activity. `conditions.response` includes `cacheControl`, `cfCacheStatus` from
+the `Cf-Cache-Status` response header, and `age` from `Age` when present. Use these to
+distinguish frontend memory hits (`conditions.cache_hit`), Cloudflare edge results
+(`HIT` / `UPDATING` / `STALE` / `MISS` / `BYPASS`), and live ČHMÚ fetches.
+
+The Worker emits one concise structured JSON `api.response` line per handled request
+(method, path, spot, status, duration, source, `Cache-Control`, and returned metrics) plus
+`warn` logs for ČHMÚ upstream errors/non-OK statuses and 4xx/5xx API responses. Routine
+`api.request` and successful `200 OK` `chmi.fetch` info logs are omitted.
+
+`/api/conditions` responses use:
+
+- **At least one fresh metric:** `200 OK` with
+  `Cache-Control: public, max-age=600, stale-while-revalidate=60, stale-if-error=1800`.
+- **Zero fresh metrics after a ČHMÚ upstream error:** `503 Service Unavailable` with
+  `Cache-Control: no-store`, letting Cloudflare serve a cached `STALE` response within the
+  30-minute `stale-if-error` window.
+- **Zero fresh metrics with no upstream error:** `200 OK` with `{ fetchedAtMs }` and
+  `Cache-Control: no-store`.
+
+Workers Cache (`"cache": { "enabled": true }` in `wrangler.jsonc`) is not emulated by local
+`wrangler dev`. Verify edge caching on a Cloudflare Preview URL
+(`pnpm exec wrangler versions upload`) by requesting the same canonical path twice:
+
+```bash
+curl -sI "https://<preview-url>/api/conditions?spot=lysa-hora-rokytnice"
+curl -sI "https://<preview-url>/api/conditions?spot=lysa-hora-rokytnice"
+```
+
+Expect `Cf-Cache-Status: MISS` on the first request and `HIT` on the second, with `BYPASS`
+on `no-store` responses and `UPDATING`/`STALE` during revalidation or brief upstream
+outages.
+
 ## Deployment
 
 Mountain Panorama deploys as a single zero-secret Cloudflare Workers with Static Assets
