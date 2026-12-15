@@ -10,6 +10,27 @@ export interface Logger {
   warn(event: string, details?: Readonly<Record<string, unknown>>): void;
 }
 
+export interface AudioByteRange {
+  offset: number;
+  length: number;
+}
+
+export interface AudioObjectMeta {
+  size: number;
+  etag?: string;
+  httpEtag?: string;
+}
+
+export interface AudioObject extends AudioObjectMeta {
+  body: ReadableStream<Uint8Array>;
+}
+
+/** Minimal injected seam for reading allowlisted Soundtrack audio objects by key. */
+export interface AudioBucket {
+  head(key: string): Promise<AudioObjectMeta | null>;
+  get(key: string, range?: AudioByteRange): Promise<AudioObject | null>;
+}
+
 export type Region = "Krkonoše" | "Krušné hory" | "Jeseníky" | "Beskydy";
 
 /** v1 carries an explicit feed-type attribute so future non-live feeds can be added cleanly. */
