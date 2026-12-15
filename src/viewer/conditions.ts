@@ -26,27 +26,34 @@ export async function fetchSpotConditions(
   try {
     const response = await fetchFn(url, { signal });
     const durationMs = Date.now() - startedAtMs;
+    const metadata = responseMetadata(response);
     if (!response.ok) {
       log?.warn("conditions.response", {
         spot: spot.id,
         url,
         status: response.status,
         durationMs,
+        ...metadata,
       });
       void response.body?.cancel().catch((error: unknown) => error);
       return null;
     }
     const payload: unknown = await response.json();
     const conditions = mapConditions(payload);
+    const valid =
+      response.status === 200 &&
+      conditions !== null &&
+      hasAnyMetric(conditions) &&
+      !isNoStore(metadata.cacheControl);
     log?.info("conditions.response", {
       spot: spot.id,
       url,
       status: response.status,
       durationMs,
-      cacheControl: response.headers.get("cache-control"),
+      ...metadata,
       conditions,
     });
-    return conditions;
+    return valid ? conditions : null;
   } catch {
     log?.warn("conditions.error", {
       spot: spot.id,
@@ -56,6 +63,43 @@ export async function fetchSpotConditions(
     });
     return null;
   }
+}
+
+interface ResponseMetadata {
+  cacheControl: string | null;
+  cfCacheStatus: string | null;
+  age?: string;
+}
+
+function responseMetadata(response: Response): ResponseMetadata {
+  const metadata: ResponseMetadata = {
+    cacheControl: headerValue(response, "cache-control"),
+    cfCacheStatus: headerValue(response, "cf-cache-status"),
+  };
+  const age = headerValue(response, "age");
+  if (age !== null) {
+    metadata.age = age;
+  }
+  return metadata;
+}
+
+function headerValue(response: Response, name: string): string | null {
+  const { headers } = response as Partial<Response>;
+  return headers?.get(name) ?? null;
+}
+
+function hasAnyMetric(conditions: Conditions): boolean {
+  return (
+    conditions.temperatureC !== undefined ||
+    conditions.snowDepthCm !== undefined ||
+    conditions.windSpeedMs !== undefined ||
+    conditions.wind !== undefined ||
+    conditions.weatherCondition !== undefined
+  );
+}
+
+function isNoStore(cacheControl: string | null): boolean {
+  return cacheControl !== null && /\bno-store\b/i.test(cacheControl);
 }
 
 function mapConditions(payload: unknown): Conditions | null {

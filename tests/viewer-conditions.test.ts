@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { CATALOG } from "../src/catalog.js";
 import type {
+  Catalog,
   FetchFn,
+  Logger,
   Spot,
   VideoFeed,
   VideoSlot,
@@ -13,8 +15,10 @@ import type {
 import { fetchSpotConditions } from "../src/viewer/conditions.js";
 import {
   CONDITIONS_CACHE_TTL_MS,
+  CONDITIONS_RETRY_COOLDOWN_MS,
   CONDITIONS_TIMEOUT_MS,
   DWELL_MS,
+  HIDDEN_PAUSE_LIMIT_MS,
   PRELOAD_LEAD_MS,
   ViewerController,
   createOverlay,
@@ -115,6 +119,8 @@ function deferredResponse() {
 function rawJsonResponse(payload: unknown): Response {
   return {
     ok: true,
+    status: 200,
+    headers: new Headers(),
     json: () => Promise.resolve(payload),
   } as unknown as Response;
 }
@@ -125,16 +131,42 @@ function recordOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function createViewer(fetchFn: FetchFn, onState?: (state: ViewerState) => void) {
+function createViewer(
+  fetchFn: FetchFn,
+  onState?: (state: ViewerState) => void,
+  log?: Logger,
+  catalog: Catalog = CATALOG,
+) {
   const fake = createFakeSlotFactory();
   const viewer = new ViewerController({
-    catalog: CATALOG,
+    catalog,
     slots: fake.factory,
     fetch: fetchFn,
     ...(onState ? { onState } : {}),
+    ...(log ? { log } : {}),
   });
   return { fake, viewer };
 }
+
+interface RecordedLog {
+  level: "info" | "warn";
+  event: string;
+  details: Readonly<Record<string, unknown>> | undefined;
+}
+
+function createMemoryLogger(): { logger: Logger; entries: RecordedLog[] } {
+  const entries: RecordedLog[] = [];
+  const logger: Logger = {
+    info(event, details) {
+      entries.push({ level: "info", event, details });
+    },
+    warn(event, details) {
+      entries.push({ level: "warn", event, details });
+    },
+  };
+  return { logger, entries };
+}
+
 
 function handlersFor(record: FakeSlot): VideoSlotHandlers {
   if (!record.handlers) {
@@ -397,6 +429,309 @@ describe("ViewerController Conditions pre-fetch", () => {
 
     expect(observed.getState().conditions).toBeNull();
     expect(states).toHaveLength(1);
+  });
+
+  it("does not cache empty no-store Conditions and retries a single Spot after the 60-second cooldown", async () => {
+    const spot = spotAt(0);
+    const { fetchFn, calls } = createConditionsFetch(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ fetchedAtMs: Date.now() }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+          },
+        }),
+      ),
+    );
+    const { logger, entries } = createMemoryLogger();
+    const { fake, viewer } = createViewer(fetchFn, undefined, logger, [spot]);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+    expect(viewer.getState().conditions).toBeNull();
+    expect(viewer.getState().overlay?.temperatureC).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(1);
+    expect(
+      entries.some((entry) => entry.event === "conditions.cooldown"),
+    ).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(2);
+
+    viewer.stop();
+  });
+
+  it("applies the 60-second cooldown after a 503 Conditions response", async () => {
+    const spot = spotAt(0);
+    const { fetchFn, calls } = createConditionsFetch(() =>
+      Promise.resolve(new Response("upstream error", { status: 503 })),
+    );
+    const { fake, viewer } = createViewer(fetchFn, undefined, undefined, [spot]);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+    expect(viewer.getState().conditions).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(CONDITIONS_RETRY_COOLDOWN_MS - DWELL_MS);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(2);
+
+    viewer.stop();
+  });
+
+  it("applies the 60-second cooldown after a network failure", async () => {
+    const spot = spotAt(0);
+    const { fetchFn, calls } = createConditionsFetch(() =>
+      Promise.reject(new Error("network unavailable")),
+    );
+    const { fake, viewer } = createViewer(fetchFn, undefined, undefined, [spot]);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+    expect(viewer.getState().conditions).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(DWELL_MS);
+    expect(calls).toHaveLength(2);
+
+    viewer.stop();
+  });
+
+  it("applies the 60-second cooldown after a Conditions timeout", async () => {
+    const spot = spotAt(0);
+    const never = new Promise<Response>(() => {
+      // Deliberately never resolves to simulate a hung weather upstream.
+    });
+    const { fetchFn, calls } = createConditionsFetch(() => never);
+    const { fake, viewer } = createViewer(fetchFn, undefined, undefined, [spot]);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    await vi.advanceTimersByTimeAsync(CONDITIONS_TIMEOUT_MS);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.signal?.aborted).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(
+      CONDITIONS_RETRY_COOLDOWN_MS - CONDITIONS_TIMEOUT_MS,
+    );
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(CONDITIONS_TIMEOUT_MS + 10_000);
+    expect(calls).toHaveLength(2);
+
+    viewer.stop();
+  });
+
+  it("retries a failed Spot on the next full Catalog lap after the cooldown expires", async () => {
+    let spot0Requests = 0;
+    const { fetchFn } = createConditionsFetch((url) => {
+      if (url === spotUrl(spotAt(0))) {
+        spot0Requests += 1;
+        if (spot0Requests === 1) {
+          return Promise.resolve(
+            new Response("upstream error", { status: 503 }),
+          );
+        }
+        return Promise.resolve(
+          conditionsResponse({ temperatureC: -5, fetchedAtMs: Date.now() }),
+        );
+      }
+      return Promise.resolve(
+        conditionsResponse({ temperatureC: -1, fetchedAtMs: Date.now() }),
+      );
+    });
+    const { fake, viewer } = createViewer(fetchFn);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spot0Requests).toBe(1);
+
+    for (let step = 1; step <= CATALOG.length; step += 1) {
+      await vi.advanceTimersByTimeAsync(DWELL_MS - PRELOAD_LEAD_MS);
+      handlersFor(fake.latest()).onLive();
+      await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);
+    }
+
+    expect(viewer.getState().spot).toBe(spotAt(0));
+    expect(spot0Requests).toBe(2);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-5);
+
+    viewer.stop();
+  });
+
+  it("aborts in-flight Conditions requests when a hidden tab pauses", () => {
+    const spot = spotAt(0);
+    const pending = deferredResponse();
+    const { fetchFn, calls } = createConditionsFetch(() => pending.promise);
+    const { fake, viewer } = createViewer(
+      fetchFn,
+      undefined,
+      undefined,
+      [spot],
+    );
+
+    viewer.start();
+    const signal = calls[0]?.signal;
+    expect(signal?.aborted).toBe(false);
+
+    viewer.handleVisibilityChange(true);
+    handlersFor(fake.at(0)).onError(new Error("hidden playback failed"));
+    expect(signal?.aborted).toBe(true);
+    expect(calls).toHaveLength(1);
+
+    viewer.handleVisibilityChange(false);
+    expect(calls).toHaveLength(2);
+
+    viewer.stop();
+  });
+
+  it("evicts expired Conditions and fetches fresh ones when returning to a paused tab", async () => {
+    const spot = spotAt(0);
+    let temperatureC = -1;
+    const { fetchFn, calls } = createConditionsFetch(() => {
+      const body = { temperatureC, fetchedAtMs: Date.now() };
+      temperatureC = -7;
+      return Promise.resolve(conditionsResponse(body));
+    });
+    const { viewer } = createViewer(fetchFn, undefined, undefined, [spot]);
+
+    viewer.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-1);
+
+    viewer.handleVisibilityChange(true);
+    vi.advanceTimersByTime(HIDDEN_PAUSE_LIMIT_MS);
+    vi.advanceTimersByTime(CONDITIONS_CACHE_TTL_MS);
+    viewer.handleVisibilityChange(false);
+    expect(viewer.getState().conditions).toBeNull();
+    expect(viewer.getState().overlay?.temperatureC).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(2);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-7);
+
+    viewer.stop();
+  });
+
+  it("refreshes expired Conditions on a retained single Spot and hides weather until it settles", async () => {
+    const spot = spotAt(0);
+    let requests = 0;
+    const second = deferredResponse();
+    const { fetchFn, calls } = createConditionsFetch(() => {
+      requests += 1;
+      if (requests === 1) {
+        return Promise.resolve(
+          conditionsResponse({ temperatureC: -1, fetchedAtMs: Date.now() }),
+        );
+      }
+      return second.promise;
+    });
+    const { fake, viewer } = createViewer(fetchFn, undefined, undefined, [spot]);
+
+    viewer.start();
+    handlersFor(fake.at(0)).onLive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toHaveLength(1);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-1);
+
+    await vi.advanceTimersByTimeAsync(CONDITIONS_CACHE_TTL_MS + DWELL_MS);
+    expect(calls).toHaveLength(2);
+    expect(viewer.getState().conditions).toBeNull();
+    expect(viewer.getState().overlay?.temperatureC).toBeUndefined();
+
+    second.resolve(
+      conditionsResponse({ temperatureC: -8, fetchedAtMs: Date.now() }),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(viewer.getState().overlay?.temperatureC).toBe(-8);
+
+    viewer.stop();
+  });
+
+  it("logs Cf-Cache-Status and Age on conditions.response when present", async () => {
+    const { logger, entries } = createMemoryLogger();
+    const { fetchFn } = createConditionsFetch(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ temperatureC: -2, fetchedAtMs: Date.now() }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "cache-control": "public, max-age=600",
+              "cf-cache-status": "HIT",
+              age: "42",
+            },
+          },
+        ),
+      ),
+    );
+    const { viewer } = createViewer(fetchFn, undefined, logger);
+
+    viewer.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const entry = entries.find(
+      (candidate) => candidate.event === "conditions.response",
+    );
+    expect(entry?.details).toMatchObject({
+      spot: spotAt(0).id,
+      status: 200,
+      cfCacheStatus: "HIT",
+      age: "42",
+    });
+
+    viewer.stop();
+  });
+
+  it("logs cfCacheStatus without age when the Age header is absent", async () => {
+    const { logger, entries } = createMemoryLogger();
+    const { fetchFn } = createConditionsFetch(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ temperatureC: -2, fetchedAtMs: Date.now() }),
+          {
+            status: 200,
+            headers: {
+              "content-type": "application/json",
+              "cache-control": "public, max-age=600",
+              "cf-cache-status": "MISS",
+            },
+          },
+        ),
+      ),
+    );
+    const { viewer } = createViewer(fetchFn, undefined, logger);
+
+    viewer.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const entry = entries.find(
+      (candidate) => candidate.event === "conditions.response",
+    );
+    expect(entry?.details).toMatchObject({
+      cfCacheStatus: "MISS",
+    });
+    expect(entry?.details).not.toHaveProperty("age");
+
+    viewer.stop();
   });
 
   it("never throws or invents metrics for arbitrary /api/conditions payloads", async () => {

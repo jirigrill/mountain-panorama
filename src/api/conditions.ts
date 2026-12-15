@@ -18,13 +18,14 @@ export interface ApiDeps {
 }
 
 const CONDITIONS_PATH = "/api/conditions";
-const CACHE_CONTROL = "public, max-age=600, stale-while-revalidate=60";
+const CACHE_CONTROL =
+  "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800";
 const NO_STORE = "no-store";
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
 /** Observations older than a few upstream update cycles are treated as missing. */
 const MAX_OBSERVATION_AGE_MS: Readonly<Record<ChmiFileKind, number>> = {
-  "10m": 30 * 60_000,
+  "10m": 60 * 60_000,
   "1h": 2 * 60 * 60_000,
 };
 
@@ -43,15 +44,17 @@ export async function handleApiRequest(
   const url = new URL(request.url);
   const path = `${url.pathname}${url.search}`;
 
-  deps.log?.info("api.request", { method: request.method, path });
-
   if (!isConditionsRoute(url.pathname)) {
     deps.log?.warn("api.response", {
       method: request.method,
       path,
+      spot: url.searchParams.get("spot"),
       status: 404,
-      error: "not_found",
       durationMs: Date.now() - startedAtMs,
+      source: "api",
+      cacheControl: NO_STORE,
+      conditions: {},
+      error: "not_found",
     });
     return errorResponse(404, "not_found", "Unknown API route");
   }
@@ -59,9 +62,13 @@ export async function handleApiRequest(
     deps.log?.warn("api.response", {
       method: request.method,
       path,
+      spot: url.searchParams.get("spot"),
       status: 405,
-      error: "method_not_allowed",
       durationMs: Date.now() - startedAtMs,
+      source: "api",
+      cacheControl: NO_STORE,
+      conditions: {},
+      error: "method_not_allowed",
     });
     return errorResponse(405, "method_not_allowed", "Only GET is supported", {
       Allow: "GET",
@@ -73,20 +80,54 @@ export async function handleApiRequest(
     deps.log?.warn("api.response", {
       method: request.method,
       path,
+      spot: url.searchParams.get("spot"),
       status: 400,
-      error: resolution.error,
       durationMs: Date.now() - startedAtMs,
+      source: "api",
+      cacheControl: NO_STORE,
+      conditions: {},
+      error: resolution.error,
     });
     return errorResponse(400, resolution.error, resolution.message);
   }
 
-  const conditions = await fetchConditions(resolution.spot, deps.fetch, deps.log);
-  const hasMetrics =
-    conditions.temperatureC !== undefined ||
-    conditions.snowDepthCm !== undefined ||
-    conditions.wind !== undefined ||
-    conditions.weatherCondition !== undefined;
-  const cacheControl = hasMetrics ? CACHE_CONTROL : NO_STORE;
+  const { conditions, upstreamError } = await fetchConditions(
+    resolution.spot,
+    deps.fetch,
+    deps.log,
+  );
+  if (hasFreshMetrics(conditions)) {
+    deps.log?.info("api.response", {
+      method: request.method,
+      path,
+      spot: resolution.spot.id,
+      status: 200,
+      durationMs: Date.now() - startedAtMs,
+      source: "chmi-live",
+      cacheControl: CACHE_CONTROL,
+      conditions: summarizeConditions(conditions),
+    });
+    return jsonResponse(conditions, 200, CACHE_CONTROL);
+  }
+
+  if (upstreamError) {
+    deps.log?.warn("api.response", {
+      method: request.method,
+      path,
+      spot: resolution.spot.id,
+      status: 503,
+      durationMs: Date.now() - startedAtMs,
+      source: "chmi-live",
+      cacheControl: NO_STORE,
+      conditions: summarizeConditions(conditions),
+      error: "upstream_unavailable",
+    });
+    return errorResponse(
+      503,
+      "upstream_unavailable",
+      "ČHMÚ upstream is unavailable",
+    );
+  }
 
   deps.log?.info("api.response", {
     method: request.method,
@@ -95,11 +136,20 @@ export async function handleApiRequest(
     status: 200,
     durationMs: Date.now() - startedAtMs,
     source: "chmi-live",
-    cacheControl,
+    cacheControl: NO_STORE,
     conditions: summarizeConditions(conditions),
   });
+  return jsonResponse(conditions, 200, NO_STORE);
+}
 
-  return jsonResponse(conditions, 200, cacheControl);
+function hasFreshMetrics(conditions: Conditions): boolean {
+  return (
+    conditions.temperatureC !== undefined ||
+    conditions.snowDepthCm !== undefined ||
+    conditions.windSpeedMs !== undefined ||
+    conditions.wind !== undefined ||
+    conditions.weatherCondition !== undefined
+  );
 }
 
 function summarizeConditions(conditions: Conditions): Record<string, unknown> {
@@ -163,43 +213,63 @@ function resolveSpot(params: URLSearchParams): SpotResolution {
     : { spot };
 }
 
+interface FetchedConditions {
+  conditions: Conditions;
+  upstreamError: boolean;
+}
+
+interface FetchedChmiFile {
+  payload: unknown;
+  hadError: boolean;
+}
+
 async function fetchConditions(
   spot: Spot,
   fetchFn: FetchFn,
   log?: Logger,
-): Promise<Conditions> {
+): Promise<FetchedConditions> {
   const nowMs = Date.now();
   const dateStamp = pragueDateStamp(nowMs);
   const deadline = nowMs + UPSTREAM_TIMEOUT_MS;
   const weatherStationId = spot.weatherStationId;
   const snowStationId = spot.snowStationId;
 
-  const tenMinuteRequests = new Map<string, Promise<unknown>>();
-  for (const stationId of new Set([weatherStationId, snowStationId])) {
-    tenMinuteRequests.set(
+  const tenMinuteRequests = new Map<string, Promise<FetchedChmiFile>>();
+  const fetchTenMinute = (stationId: string): Promise<FetchedChmiFile> => {
+    const existing = tenMinuteRequests.get(stationId);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const request = fetchChmiFile(
+      "10m",
       stationId,
-      fetchChmiFile("10m", stationId, dateStamp, fetchFn, deadline, log),
+      dateStamp,
+      fetchFn,
+      deadline,
+      log,
     );
-  }
+    tenMinuteRequests.set(stationId, request);
+    return request;
+  };
 
-  const [weatherPayload, snowPayload, synopticPayload] = await Promise.all([
-    tenMinuteRequests.get(weatherStationId),
-    tenMinuteRequests.get(snowStationId),
+  const [weatherFile, snowFile, synopticFile] = await Promise.all([
+    fetchTenMinute(weatherStationId),
+    fetchTenMinute(snowStationId),
     fetchChmiFile("1h", weatherStationId, dateStamp, fetchFn, deadline, log),
   ]);
 
   const weather = freshObservations(
-    parseChmiObservations(weatherPayload, weatherStationId),
+    parseChmiObservations(weatherFile.payload, weatherStationId),
     "10m",
     nowMs,
   );
   const snow = freshObservations(
-    parseChmiObservations(snowPayload, snowStationId),
+    parseChmiObservations(snowFile.payload, snowStationId),
     "10m",
     nowMs,
   );
   const synoptic = freshObservations(
-    parseChmiObservations(synopticPayload, weatherStationId),
+    parseChmiObservations(synopticFile.payload, weatherStationId),
     "1h",
     nowMs,
   );
@@ -227,7 +297,11 @@ async function fetchConditions(
     conditions.weatherCondition = weatherCondition;
   }
 
-  return conditions;
+  return {
+    conditions,
+    upstreamError:
+      weatherFile.hadError || snowFile.hadError || synopticFile.hadError,
+  };
 }
 
 function freshObservations(
@@ -256,7 +330,7 @@ async function fetchChmiFile(
   fetchFn: FetchFn,
   deadline: number,
   log?: Logger,
-): Promise<unknown> {
+): Promise<FetchedChmiFile> {
   const current = await fetchChmiJson(
     chmiDataUrl(kind, stationId, dateStamp),
     fetchFn,
@@ -264,10 +338,10 @@ async function fetchChmiFile(
     log,
   );
   if (current.status === "ok") {
-    return current.payload;
+    return { payload: current.payload, hadError: false };
   }
-  if (current.status !== "not_found") {
-    return null;
+  if (current.status === "error") {
+    return { payload: null, hadError: true };
   }
   const previous = await fetchChmiJson(
     chmiDataUrl(kind, stationId, previousDateStamp(dateStamp)),
@@ -275,7 +349,10 @@ async function fetchChmiFile(
     deadline,
     log,
   );
-  return previous.status === "ok" ? previous.payload : null;
+  if (previous.status === "ok") {
+    return { payload: previous.payload, hadError: false };
+  }
+  return { payload: null, hadError: previous.status === "error" };
 }
 
 async function fetchChmiJson(
@@ -301,7 +378,6 @@ async function fetchChmiJson(
       };
     }
     const payload = (await response.json()) as unknown;
-    log?.info("chmi.fetch", { url, status: response.status, durationMs });
     return { status: "ok", payload };
   } catch {
     log?.warn("chmi.fetch", {
