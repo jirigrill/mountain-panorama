@@ -1,26 +1,27 @@
 import type { Track } from "../contracts.js";
 
 /**
- * Curated starter Soundtrack bundled with the app as self-hosted static assets.
- * Every Track is CC BY 4.0; full attribution lives in CREDITS.md, never on screen.
+ * Static Soundtrack manifest. Audio files are hosted privately in Cloudflare
+ * R2 under the Pixabay Content License and streamed by the Worker at
+ * `/api/audio/<id>.mp3`; no raw audio files live in this public repository.
  */
 export const SOUNDTRACK_TRACKS: readonly Track[] = [
   {
-    durationSec: 36,
-    id: "hrebenova-pohoda",
-    title: "Hřebenová pohoda",
-    url: "/audio/hrebenova-pohoda.mp3",
+    durationSec: 549,
+    id: "upbeat-corporate-294608",
+    title: "Upbeat Corporate Presentation",
+    url: "/api/audio/upbeat-corporate-294608.mp3",
   },
   {
-    durationSec: 42,
-    id: "lanovka-bossa",
-    title: "Lanovka bossa",
-    url: "/audio/lanovka-bossa.mp3",
+    durationSec: 633,
+    id: "corporate-background-563313",
+    title: "Corporate Background",
+    url: "/api/audio/corporate-background-563313.mp3",
   },
   {
-    durationSec: 48,
-    id: "snezna-kava",
-    title: "Sněžná káva",
-    url: "/audio/snezna-kava.mp3",
+    durationSec: 749,
+    id: "corporate-business-569149",
+    title: "Corporate Business",
+    url: "/api/audio/corporate-business-569149.mp3",
   },
 ];

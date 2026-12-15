@@ -2,31 +2,13 @@
 
 ## Soundtrack
 
-The self-hosted Soundtrack Tracks below are original ambient recordings created for
-Mountain Panorama and licensed under the
-[Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/).
-Attribution and licensing live here and in the README, never on the broadcast screen.
-
-### "Hřebenová pohoda"
-
-- Artist: Mountain Panorama contributors
-- Source: original recording for this project (`/audio/hrebenova-pohoda.mp3`)
-- License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
-- Attribution: "Hřebenová pohoda" by Mountain Panorama contributors, licensed under CC BY 4.0.
-
-### "Lanovka bossa"
-
-- Artist: Mountain Panorama contributors
-- Source: original recording for this project (`/audio/lanovka-bossa.mp3`)
-- License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
-- Attribution: "Lanovka bossa" by Mountain Panorama contributors, licensed under CC BY 4.0.
-
-### "Sněžná káva"
-
-- Artist: Mountain Panorama contributors
-- Source: original recording for this project (`/audio/snezna-kava.mp3`)
-- License: CC BY 4.0 — https://creativecommons.org/licenses/by/4.0/
-- Attribution: "Sněžná káva" by Mountain Panorama contributors, licensed under CC BY 4.0.
+`Soundtrack` audio is hosted in a private Cloudflare R2 bucket
+(`mountain-panorama-audio`) and streamed by the Worker at `/api/audio/<id>.mp3`.
+The Tracks are used under the
+[Pixabay Content License](https://pixabay.com/service/license-summary/) as
+integrated background music; no attribution is required, and no raw audio files
+are redistributed in this public repository. Track metadata lives in
+`src/audio/tracks.ts`.
 
 ## Visual references
 

@@ -61,10 +61,19 @@ export async function installOfflineRoutes(
         );
         return;
       }
-      if (url.pathname.startsWith("/audio/")) {
+      if (
+        url.pathname.startsWith("/api/audio/") &&
+        url.pathname.endsWith(".mp3")
+      ) {
         await route.fulfill({
           status: 200,
-          headers: { ...CORS_HEADERS, "content-type": "audio/mpeg" },
+          headers: {
+            ...CORS_HEADERS,
+            "accept-ranges": "bytes",
+            "cache-control": "public, max-age=86400",
+            "content-disposition": "inline",
+            "content-type": "audio/mpeg",
+          },
           body: SILENT_MP3,
         });
         return;
