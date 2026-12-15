@@ -56,16 +56,19 @@ The Worker emits one concise structured JSON `api.response` line per handled req
 
 Workers Cache (`"cache": { "enabled": true }` in `wrangler.jsonc`) is not emulated by local
 `wrangler dev`. Verify edge caching on a Cloudflare Preview URL
-(`pnpm exec wrangler versions upload`) by requesting the same canonical path twice:
+(`pnpm exec wrangler versions upload`) by requesting the same canonical path twice with
+`GET` and printing response headers only:
 
 ```bash
-curl -sI "https://<preview-url>/api/conditions?spot=lysa-hora-rokytnice"
-curl -sI "https://<preview-url>/api/conditions?spot=lysa-hora-rokytnice"
+curl -s -D - -o /dev/null "https://<preview-url>/api/conditions?spot=lysa-hora-rokytnice"
+curl -s -D - -o /dev/null "https://<preview-url>/api/conditions?spot=lysa-hora-rokytnice"
 ```
 
-Expect `Cf-Cache-Status: MISS` on the first request and `HIT` on the second, with `BYPASS`
-on `no-store` responses and `UPDATING`/`STALE` during revalidation or brief upstream
-outages.
+`/api/conditions` is `GET`-only, so non-`GET` methods (including `HEAD` / `curl -I`)
+return `405` with `Cache-Control: no-store` and bypass the edge cache; use `GET` for this
+check. Expect `Cf-Cache-Status: MISS` on the first request and `HIT` on the second, with
+`BYPASS` on `no-store` responses and `UPDATING`/`STALE` during revalidation or brief
+upstream outages.
 
 ## Deployment
 
