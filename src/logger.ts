@@ -45,3 +45,53 @@ function writeLog(
   }
   writer(prefix, details);
 }
+
+export interface DebugEnvironment {
+  /** Vite DEV mode flag; local development enables logs automatically. */
+  dev: boolean;
+  /** Current URL query string, checked for ?debug=1. */
+  search: string;
+  /** Optional storage adapter (typically localStorage), guarded against exceptions. */
+  storage?: Pick<Storage, "getItem"> | null;
+}
+
+/** Resolves whether frontend debug logging is enabled without touching browser globals. */
+export function shouldEnableDebugLogs({
+  dev,
+  search,
+  storage,
+}: DebugEnvironment): boolean {
+  if (dev) {
+    return true;
+  }
+  if (new URLSearchParams(search).get("debug") === "1") {
+    return true;
+  }
+  if (storage === null || storage === undefined) {
+    return false;
+  }
+  try {
+    return storage.getItem("panorama:debug") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Silent Logger used in production unless debug mode is explicitly enabled. */
+export function createNoopLogger(): Logger {
+  return {
+    info: () => undefined,
+    warn: () => undefined,
+  };
+}
+
+/** Console logger in dev/debug mode; silent in production by default. */
+export function createFrontendLogger(
+  environment: DebugEnvironment,
+  scope = "frontend",
+): Logger {
+  if (!shouldEnableDebugLogs(environment)) {
+    return createNoopLogger();
+  }
+  return createConsoleLogger(scope);
+}
