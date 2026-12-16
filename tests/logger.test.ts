@@ -8,7 +8,13 @@ import type {
   VideoSlotHandlers,
 } from "../src/contracts.js";
 import { handleApiRequest } from "../src/api/conditions.js";
-import { createConsoleLogger, formatLogTimestamp } from "../src/logger.js";
+import {
+  createConsoleLogger,
+  createFrontendLogger,
+  createNoopLogger,
+  formatLogTimestamp,
+  shouldEnableDebugLogs,
+} from "../src/logger.js";
 import { ViewerController } from "../src/viewer/viewer.js";
 
 interface RecordedLog {
@@ -88,7 +94,7 @@ describe("logger", () => {
     );
   });
 
-  it("logs Worker API requests, live upstream responses, and 4xx errors", async () => {
+  it("logs concise Worker api.response events, warns on 4xx, and omits routine request/chmi info logs", async () => {
     const { logger, entries } = createMemoryLogger();
     const fetchFn: FetchFn = () =>
       Promise.resolve(
@@ -115,28 +121,55 @@ describe("logger", () => {
     );
     expect(notFound.status).toBe(404);
 
-    const chmiEntries = entries.filter((entry) => entry.event === "chmi.fetch");
-    expect(chmiEntries.length).toBeGreaterThanOrEqual(2);
-    expect(chmiEntries[0]?.details).toMatchObject({
-      status: 200,
-    });
+    expect(entries.filter((entry) => entry.event === "api.request")).toHaveLength(0);
+    expect(entries.filter((entry) => entry.event === "chmi.fetch")).toHaveLength(0);
 
-    const apiEntries = entries.filter((entry) => entry.event !== "chmi.fetch");
+    const apiEntries = entries.filter((entry) => entry.event === "api.response");
     expect(apiEntries.map((entry) => [entry.level, entry.event])).toEqual([
-      ["info", "api.request"],
       ["info", "api.response"],
-      ["info", "api.request"],
       ["warn", "api.response"],
     ]);
-    expect(apiEntries[1]?.details).toMatchObject({
+    expect(apiEntries[0]?.details).toMatchObject({
       spot: spot.id,
       status: 200,
       source: "chmi-live",
       cacheControl: "no-store",
+      conditions: {},
     });
-    expect(apiEntries[3]?.details).toMatchObject({
+    expect(apiEntries[1]?.details).toMatchObject({
       status: 404,
       error: "not_found",
+      cacheControl: "no-store",
+    });
+  });
+
+  it("warns on upstream ČHMÚ errors and returns a 503 api.response warning", async () => {
+    const { logger, entries } = createMemoryLogger();
+    const spot = CATALOG[0];
+    if (!spot) {
+      throw new Error("Expected at least one spot in CATALOG");
+    }
+    const fetchFn: FetchFn = () => Promise.reject(new Error("network down"));
+
+    const response = await handleApiRequest(
+      new Request(`https://panorama.test/api/conditions?spot=${spot.id}`),
+      { fetch: fetchFn, log: logger },
+    );
+
+    expect(response.status).toBe(503);
+    const upstreamWarnings = entries.filter(
+      (entry) => entry.level === "warn" && entry.event === "chmi.fetch",
+    );
+    expect(upstreamWarnings.length).toBeGreaterThanOrEqual(2);
+    const apiEntries = entries.filter((entry) => entry.event === "api.response");
+    expect(apiEntries).toHaveLength(1);
+    expect(apiEntries[0]?.level).toBe("warn");
+    expect(apiEntries[0]?.details).toMatchObject({
+      spot: spot.id,
+      status: 503,
+      source: "chmi-live",
+      cacheControl: "no-store",
+      error: "upstream_unavailable",
     });
   });
 
@@ -187,5 +220,96 @@ describe("logger", () => {
     expect(events).toContain("conditions.request");
     expect(events).toContain("conditions.response");
     expect(events).toContain("conditions.cache_hit");
+  });
+});
+
+describe("frontend debug logging", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("defaults to silent in production when no debug flag is set", () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    expect(
+      shouldEnableDebugLogs({ dev: false, search: "", storage: null }),
+    ).toBe(false);
+
+    const log = createFrontendLogger({ dev: false, search: "", storage: null });
+    log.info("spot.show", { spot: "snezka" });
+    log.warn("stream.stall", { spot: "snezka" });
+    createNoopLogger().info("quiet");
+
+    expect(infoSpy).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("enables console logging automatically in Vite DEV mode", () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
+
+    expect(
+      shouldEnableDebugLogs({
+        dev: true,
+        search: "",
+        storage: { getItem: () => null },
+      }),
+    ).toBe(true);
+
+    const log = createFrontendLogger({
+      dev: true,
+      search: "",
+      storage: { getItem: () => null },
+    });
+    log.info("spot.show", { spot: "snezka" });
+
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.stringContaining("[frontend] spot.show"),
+      { spot: "snezka" },
+    );
+  });
+
+  it("enables logging via a ?debug=1 query parameter", () => {
+    expect(
+      shouldEnableDebugLogs({
+        dev: false,
+        search: "?spot=snezka&debug=1",
+        storage: null,
+      }),
+    ).toBe(true);
+    expect(
+      shouldEnableDebugLogs({ dev: false, search: "?debug=0", storage: null }),
+    ).toBe(false);
+  });
+
+  it("enables logging via localStorage panorama:debug=1", () => {
+    const getItem = vi.fn((key: string) =>
+      key === "panorama:debug" ? "1" : null,
+    );
+
+    expect(
+      shouldEnableDebugLogs({
+        dev: false,
+        search: "",
+        storage: { getItem },
+      }),
+    ).toBe(true);
+    expect(getItem).toHaveBeenCalledWith("panorama:debug");
+  });
+
+  it("fails safely to silent when storage throws", () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const storage = {
+      getItem(): string | null {
+        throw new Error("storage blocked");
+      },
+    };
+
+    expect(
+      shouldEnableDebugLogs({ dev: false, search: "", storage }),
+    ).toBe(false);
+    const log = createFrontendLogger({ dev: false, search: "", storage });
+    log.info("spot.show", { spot: "snezka" });
+    expect(infoSpy).not.toHaveBeenCalled();
   });
 });

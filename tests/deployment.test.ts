@@ -106,6 +106,15 @@ describe("README maintenance documentation", () => {
     expect(readme).not.toContain("public/audio");
   });
 
+  it("documents frontend debug mode, edge cache headers, and Worker observability", () => {
+    expect(readme).toContain("?debug=1");
+    expect(readme).toContain("panorama:debug");
+    expect(readme).toContain("Cf-Cache-Status");
+    expect(readme).toContain("api.response");
+    expect(readme).toContain("stale-if-error=1800");
+    expect(readme.toLowerCase()).toContain("preview url");
+  });
+
   it("keeps kiosk launch flags and OS device management out of the documentation", () => {
     expect(readme).not.toContain("--autoplay-policy");
     expect(readme).not.toContain("--kiosk");

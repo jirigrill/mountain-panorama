@@ -25,6 +25,11 @@ const CORS_HEADERS = {
   "access-control-allow-origin": "*",
   "cache-control": "no-store",
 };
+const CACHEABLE_CONDITIONS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "cache-control":
+    "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800",
+};
 
 export interface OfflineRouteOptions {
   /** Fulfil every HLS manifest with 404 so the viewer walks into total outage. */
@@ -149,10 +154,17 @@ async function fulfilConditions(
     });
   }
   const fixture = spotId === null ? undefined : CONDITIONS.get(spotId);
+  const body = fixture ?? MISSING_CONDITIONS;
+  const hasMetrics = Object.keys(JSON.parse(body) as object).some(
+    (key) => key !== "fetchedAtMs",
+  );
   await route.fulfill({
     status: 200,
-    headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8" },
-    body: fixture ?? MISSING_CONDITIONS,
+    headers: {
+      ...(hasMetrics ? CACHEABLE_CONDITIONS_HEADERS : CORS_HEADERS),
+      "content-type": "application/json; charset=utf-8",
+    },
+    body,
   });
 }
 

@@ -41,7 +41,7 @@ const PRADED_WEATHER_STATION = "0-203-0-11735";
 const PRADED_SNOW_STATION = "0-203-0-20201004002";
 const WRONG_STATION = "0-203-0-99999";
 const ELEMENTS = ["T", "F", "Fprum", "SCEa", "ww", "X"] as const;
-const TEN_MINUTE_MAX_AGE_MS = 30 * 60_000;
+const TEN_MINUTE_MAX_AGE_MS = 60 * 60_000;
 const DOCUMENTED_CONDITIONS = new Set([
   "Jasno",
   "Polojasno",
@@ -239,14 +239,11 @@ describe("handleApiRequest /api/conditions", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("application/json");
-    expect(response.headers.get("cache-control")).toContain("public");
+    expect(response.headers.get("cache-control")).toBe(
+      "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800",
+    );
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(response.headers.get("cache-control")).toContain("max-age=600");
-    expect(response.headers.get("cache-control")).toContain(
-      "stale-while-revalidate=60",
-    );
-    expect(response.headers.get("cache-control")).not.toContain("s-maxage");
     expect(body).toEqual({
       temperatureC: -1.4,
       windSpeedMs: 1.9,
@@ -280,7 +277,7 @@ describe("handleApiRequest /api/conditions", () => {
   });
 
   it("omits stale 10-minute observations while keeping fresh hourly conditions", async () => {
-    const staleNowMs = RECORDED_AT.getTime() + 31 * 60_000;
+    const staleNowMs = RECORDED_AT.getTime() + 41 * 60_000;
     vi.setSystemTime(new Date(staleNowMs));
     const { fetch } = createFixtureFetch();
 
@@ -290,6 +287,72 @@ describe("handleApiRequest /api/conditions", () => {
       weatherCondition: "Sněžení",
       fetchedAtMs: staleNowMs,
     });
+  });
+
+  it("keeps 10-minute and hourly observations through their 60-minute and 2-hour freshness boundaries", async () => {
+    const atTenMinuteBoundary = RECORDED_AT.getTime() + 40 * 60_000;
+    vi.setSystemTime(new Date(atTenMinuteBoundary));
+    const first = createFixtureFetch();
+    const boundary = await getConditions("praded-vysilac", first.fetch);
+    expect(boundary.response.status).toBe(200);
+    expect(boundary.body).toMatchObject({
+      temperatureC: -3,
+      windSpeedMs: 14.4,
+      weatherCondition: "Sněžení",
+    });
+
+    const justPastTenMinuteBoundary = atTenMinuteBoundary + 1;
+    vi.setSystemTime(new Date(justPastTenMinuteBoundary));
+    const second = createFixtureFetch();
+    const past = await getConditions("praded-vysilac", second.fetch);
+    expect(past.response.status).toBe(200);
+    expect(past.body).toEqual({
+      weatherCondition: "Sněžení",
+      fetchedAtMs: justPastTenMinuteBoundary,
+    });
+
+    const atHourlyBoundary = RECORDED_AT.getTime() + 60 * 60_000;
+    vi.setSystemTime(new Date(atHourlyBoundary));
+    const third = createFixtureFetch();
+    const hourly = await getConditions("praded-vysilac", third.fetch);
+    expect(hourly.response.status).toBe(200);
+    expect(hourly.body).toEqual({
+      weatherCondition: "Sněžení",
+      fetchedAtMs: atHourlyBoundary,
+    });
+
+    const pastHourlyBoundary = atHourlyBoundary + 1;
+    vi.setSystemTime(new Date(pastHourlyBoundary));
+    const fourth = createFixtureFetch();
+    const stale = await getConditions("praded-vysilac", fourth.fetch);
+    expect(stale.response.status).toBe(200);
+    expect(stale.body).toEqual({ fetchedAtMs: pastHourlyBoundary });
+    expect(stale.response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("returns 200 with an empty no-store payload when upstream succeeds with no fresh observations", async () => {
+    const staleNowMs = RECORDED_AT.getTime() + 61 * 60_000;
+    vi.setSystemTime(new Date(staleNowMs));
+    const { fetch } = createFixtureFetch();
+
+    const { response, body } = await getConditions("praded-vysilac", fetch);
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ fetchedAtMs: staleNowMs });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("returns 200 with an empty no-store payload when upstream files are missing", async () => {
+    const missingFetch: FetchFn = () =>
+      Promise.resolve(new Response("not found", { status: 404 }));
+    const { response, body } = await getConditions(
+      "praded-vysilac",
+      missingFetch,
+    );
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("degrades to a partial Conditions response when one upstream file fails", async () => {
@@ -303,13 +366,16 @@ describe("handleApiRequest /api/conditions", () => {
     const { response, body } = await getConditions("lysa-hora-rokytnice", fetch);
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe(
+      "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800",
+    );
     expect(body).toEqual({
       snowDepthCm: 34,
       fetchedAtMs: RECORDED_AT.getTime(),
     });
   });
 
-  it("returns a clean empty Conditions response when all upstream files fail", async () => {
+  it("returns 503 no-store when all upstream files fail with a network error", async () => {
     const failingFetch: FetchFn = () =>
       Promise.reject(new Error("network unavailable"));
 
@@ -318,12 +384,12 @@ describe("handleApiRequest /api/conditions", () => {
       failingFetch,
     );
 
-    expect(response.status).toBe(200);
-    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({ error: "upstream_unavailable" });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("handles malformed upstream JSON without throwing", async () => {
+  it("maps malformed upstream JSON to 503 no-store without throwing", async () => {
     const { fetch } = createFixtureFetch({
       override: () =>
         new Response(fixture("malformed-response.json"), {
@@ -334,8 +400,9 @@ describe("handleApiRequest /api/conditions", () => {
 
     const { response, body } = await getConditions("lysa-hora-rokytnice", fetch);
 
-    expect(response.status).toBe(200);
-    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({ error: "upstream_unavailable" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("cancels non-ok upstream response bodies without reading them", async () => {
@@ -354,7 +421,8 @@ describe("handleApiRequest /api/conditions", () => {
 
     const { response } = await getConditions("lysa-hora-rokytnice", fetch);
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(upstreamResponses).toHaveLength(6);
     for (const upstream of upstreamResponses) {
       expect(upstream.bodyUsed).toBe(true);
@@ -522,8 +590,8 @@ describe("handleApiRequest /api/conditions", () => {
     await vi.advanceTimersByTimeAsync(8_000);
     const { response, body } = await pending;
 
-    expect(response.status).toBe(200);
-    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({ error: "upstream_unavailable" });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -552,8 +620,8 @@ describe("handleApiRequest /api/conditions", () => {
     await vi.advanceTimersByTimeAsync(8_000);
     const { response, body } = await pending;
 
-    expect(response.status).toBe(200);
-    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({ error: "upstream_unavailable" });
     expect(Date.now() - startedAt).toBeLessThanOrEqual(8_000);
   });
 
@@ -589,8 +657,8 @@ describe("handleApiRequest /api/conditions", () => {
     await vi.advanceTimersByTimeAsync(8_000);
     const { response, body } = await pending;
 
-    expect(response.status).toBe(200);
-    expect(body).toEqual({ fetchedAtMs: RECORDED_AT.getTime() });
+    expect(response.status).toBe(503);
+    expect(body).toMatchObject({ error: "upstream_unavailable" });
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
