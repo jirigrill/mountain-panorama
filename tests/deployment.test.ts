@@ -7,6 +7,13 @@ interface WranglerConfig {
   compatibility_date?: string;
   workers_dev?: boolean;
   preview_urls?: boolean;
+  previews?: {
+    r2_buckets?: Array<{
+      binding?: string;
+      bucket_name?: string;
+      remote?: boolean;
+    }>;
+  };
   cache?: {
     enabled?: boolean;
   };
@@ -68,6 +75,12 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
         binding: "AUDIO_BUCKET",
         bucket_name: "mountain-panorama-audio",
         remote: true,
+      },
+    ]);
+    expect(wrangler.previews?.r2_buckets).toEqual([
+      {
+        binding: "AUDIO_BUCKET",
+        bucket_name: "mountain-panorama-audio",
       },
     ]);
   });
