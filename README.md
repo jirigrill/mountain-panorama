@@ -26,7 +26,7 @@ pnpm test:e2e                                         # Offline Playwright E2E a
 LIVE_URL=https://<preview>.workers.dev pnpm test:live # Opt-in live Playwright checks (R2 audio, Conditions, edge cache, browser smoke)
 ```
 
-You can also run the live suite from GitHub Actions via the manual **Live Smoke Tests** (`workflow_dispatch`) workflow by supplying a deployed `live_url`.
+In GitHub Actions, **Live Smoke Tests** (`.github/workflows/live.yml`) runs automatically on same-repo PRs once Cloudflare posts a `Deployed` Preview URL comment (and reports a `Live Smoke Tests` commit status), or manually via `workflow_dispatch` with any `live_url`.
 
 ## Debug logging and observability
 
