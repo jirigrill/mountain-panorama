@@ -1,0 +1,33 @@
+name: Live Smoke Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      live_url:
+        description: "Deployed Cloudflare Preview or production URL (e.g. https://<preview>.workers.dev)"
+        required: true
+        type: string
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run live smoke suite
+        env:
+          LIVE_URL: ${{ inputs.live_url }}
+        run: pnpm test:live

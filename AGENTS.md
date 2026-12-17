@@ -10,6 +10,7 @@ Offline-first TypeScript Czech mountain panorama & ambient audio viewer (ČT Spo
 - Use standard `Date.now()` and `setTimeout`/`clearTimeout` in domain code, and test time with Vitest fake timers. There is no custom `Clock` seam.
 - Live video is HLS-only via the injected `VideoSlot`/`VideoSlotFactory` seam; there is no JPEG frame decoder or `ImageDecoder` seam.
 - Browser/Playwright end-to-end tests live under `tests/e2e/` and run separately from offline `pnpm verify`.
+- Opt-in live deployment smoke tests (`LIVE_URL=... pnpm test:live`) live under `tests/live/` with `playwright.live.config.ts` and never run during `pnpm verify` or `pnpm test:e2e`.
 
 ## Key Pointers
 - [GLOSSARY.md](./GLOSSARY.md) — canonical domain vocabulary (`Spot`, `Catalog`, `VideoFeed`, `StreamHealth`, `Conditions`, `Overlay`, `Soundtrack`, `Track`).

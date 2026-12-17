@@ -21,8 +21,12 @@ HLS `Spot`s across Krkonoše, Krušné hory, Jeseníky, and Beskydy.
 ## Verification
 
 ```bash
-pnpm verify  # Offline typecheck + lint + Vitest (<5 s, zero network)
+pnpm verify                                           # Offline typecheck + lint + Vitest (<5 s, zero network)
+pnpm test:e2e                                         # Offline Playwright E2E against vite preview
+LIVE_URL=https://<preview>.workers.dev pnpm test:live # Opt-in live Playwright checks (R2 audio, Conditions, edge cache, browser smoke)
 ```
+
+You can also run the live suite from GitHub Actions via the manual **Live Smoke Tests** (`workflow_dispatch`) workflow by supplying a deployed `live_url`.
 
 ## Debug logging and observability
 
