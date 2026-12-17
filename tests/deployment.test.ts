@@ -7,6 +7,13 @@ interface WranglerConfig {
   compatibility_date?: string;
   workers_dev?: boolean;
   preview_urls?: boolean;
+  previews?: {
+    r2_buckets?: Array<{
+      binding?: string;
+      bucket_name?: string;
+      remote?: boolean;
+    }>;
+  };
   cache?: {
     enabled?: boolean;
   };
@@ -18,7 +25,11 @@ interface WranglerConfig {
   vars?: Record<string, string>;
   kv_namespaces?: unknown[];
   d1_databases?: unknown[];
-  r2_buckets?: unknown[];
+  r2_buckets?: Array<{
+    binding?: string;
+    bucket_name?: string;
+    remote?: boolean;
+  }>;
 }
 
 interface PackageJson {
@@ -56,7 +67,22 @@ describe("Cloudflare Workers with Static Assets configuration", () => {
     expect(wrangler.vars).toBeUndefined();
     expect(wrangler.kv_namespaces).toBeUndefined();
     expect(wrangler.d1_databases).toBeUndefined();
-    expect(wrangler.r2_buckets).toBeUndefined();
+  });
+
+  it("binds AUDIO_BUCKET to the shared remote R2 bucket for dev, previews, and production", () => {
+    expect(wrangler.r2_buckets).toEqual([
+      {
+        binding: "AUDIO_BUCKET",
+        bucket_name: "mountain-panorama-audio",
+        remote: true,
+      },
+    ]);
+    expect(wrangler.previews?.r2_buckets).toEqual([
+      {
+        binding: "AUDIO_BUCKET",
+        bucket_name: "mountain-panorama-audio",
+      },
+    ]);
   });
 
   it("provides wrangler and a deploy script for manual deployment", () => {
@@ -73,6 +99,7 @@ describe("README maintenance documentation", () => {
       "pnpm run deploy",
       "pnpm exec wrangler login",
       "pnpm exec wrangler versions upload",
+      "pnpm exec wrangler dev",
     ]) {
       expect(readme).toContain(command);
     }
@@ -80,6 +107,16 @@ describe("README maintenance documentation", () => {
     expect(readme).toContain("main");
     expect(readme.toLowerCase()).toContain("autoplay");
     expect(readme).toContain("CREDITS.md");
+  });
+
+  it("documents the R2 bucket setup and Track upload workflow", () => {
+    expect(readme).toContain("mountain-panorama-audio");
+    expect(readme).toContain("AUDIO_BUCKET");
+    expect(readme).toContain("remote");
+    expect(readme).toContain("Pixabay Content License");
+    expect(readme).toContain("wrangler r2 object put");
+    expect(readme).toContain("src/audio/tracks.ts");
+    expect(readme).not.toContain("public/audio");
   });
 
   it("documents frontend debug mode, edge cache headers, and Worker observability", () => {

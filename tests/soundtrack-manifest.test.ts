@@ -7,29 +7,31 @@ import { SOUNDTRACK_TRACKS } from "../src/audio/tracks.js";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
 describe("Soundtrack manifest", () => {
-  it("lists unique, self-hosted MP3 Tracks with positive durations", () => {
+  it("lists unique, kebab-case Tracks with /api/audio URLs and positive durations", () => {
     expect(SOUNDTRACK_TRACKS.length).toBeGreaterThan(1);
     expect(new Set(SOUNDTRACK_TRACKS.map((track) => track.id)).size).toBe(
       SOUNDTRACK_TRACKS.length,
     );
 
     for (const track of SOUNDTRACK_TRACKS) {
-      expect(track.id).toMatch(/^[a-z0-9-]+$/);
-      expect(track.title.length).toBeGreaterThan(0);
-      expect(track.url).toMatch(/^\/audio\/[a-z0-9-]+\.mp3$/);
+      expect(track.id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(track.title.trim().length).toBeGreaterThan(0);
+      expect(track.url).toBe(`/api/audio/${track.id}.mp3`);
+      expect(Number.isInteger(track.durationSec)).toBe(true);
       expect(track.durationSec).toBeGreaterThan(0);
-      expect(existsSync(resolve(repositoryRoot, "public", track.url.slice(1)))).toBe(true);
     }
   });
 
-  it("documents every Track attribution under CC BY 4.0 in CREDITS.md", () => {
+  it("does not redistribute raw audio files in the public repository", () => {
+    expect(existsSync(resolve(repositoryRoot, "public", "audio"))).toBe(false);
+  });
+
+  it("documents Pixabay Content License hosting in CREDITS.md without per-Track attribution", () => {
     const credits = readFileSync(resolve(repositoryRoot, "CREDITS.md"), "utf8");
 
-    expect(credits).toContain("CC BY 4.0");
-    expect(credits).toContain("https://creativecommons.org/licenses/by/4.0/");
-    for (const track of SOUNDTRACK_TRACKS) {
-      expect(credits).toContain(track.title);
-      expect(credits).toContain(track.url);
-    }
+    expect(credits).toContain("Pixabay Content License");
+    expect(credits).toContain("Cloudflare R2");
+    expect(credits.toLowerCase()).toContain("no attribution");
+    expect(credits).toContain("mountain-panorama-audio");
   });
 });

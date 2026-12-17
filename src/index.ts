@@ -2,6 +2,8 @@ export * from "./contracts.js";
 export { CATALOG } from "./catalog.js";
 export { handleApiRequest } from "./api/conditions.js";
 export type { ApiDeps } from "./api/conditions.js";
+export { handleAudioRequest, bindAudioBucket } from "./api/audio.js";
+export type { AudioApiDeps, R2BucketBinding } from "./api/audio.js";
 export {
   COOLDOWN_STEPS_MS,
   CROSSFADE_MS,

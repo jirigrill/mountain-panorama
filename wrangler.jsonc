@@ -5,10 +5,24 @@
   "compatibility_date": "2026-12-11",
   "workers_dev": true,
   "preview_urls": true,
-  "previews": {},
+  "previews": {
+    "r2_buckets": [
+      {
+        "binding": "AUDIO_BUCKET",
+        "bucket_name": "mountain-panorama-audio"
+      }
+    ]
+  },
   "cache": {
     "enabled": true
   },
+  "r2_buckets": [
+    {
+      "binding": "AUDIO_BUCKET",
+      "bucket_name": "mountain-panorama-audio",
+      "remote": true
+    }
+  ],
   "observability": {
     "logs": {
       "enabled": true,
