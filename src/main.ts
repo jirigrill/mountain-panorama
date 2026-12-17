@@ -2,6 +2,7 @@ import "./styles.css";
 import { CATALOG } from "./catalog.js";
 import type { Overlay, SoundtrackState } from "./contracts.js";
 import { createFrontendLogger } from "./logger.js";
+import { createDevLogSink, installDevErrorListeners } from "./dev-log-bridge.js";
 import { HtmlAudioSoundtrackPlayer } from "./audio/html-audio-player.js";
 import { SoundtrackController } from "./audio/soundtrack.js";
 import { SOUNDTRACK_TRACKS } from "./audio/tracks.js";
@@ -33,11 +34,20 @@ function safeLocalStorage(): Pick<Storage, "getItem"> | null {
   }
 }
 
-const log = createFrontendLogger({
-  dev: import.meta.env.DEV,
-  search: window.location.search,
-  storage: safeLocalStorage(),
-});
+const devLogSink = import.meta.env.DEV ? createDevLogSink() : undefined;
+if (devLogSink !== undefined) {
+  installDevErrorListeners(devLogSink);
+}
+
+const log = createFrontendLogger(
+  {
+    dev: import.meta.env.DEV,
+    search: window.location.search,
+    storage: safeLocalStorage(),
+  },
+  "frontend",
+  { sink: devLogSink },
+);
 
 const viewer = new ViewerController({
   catalog: CATALOG,

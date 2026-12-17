@@ -5,9 +5,23 @@ export function formatLogTimestamp(nowMs: number = Date.now()): string {
   return new Date(nowMs).toISOString();
 }
 
+export type LogLevel = "info" | "warn" | "error";
+
+export interface LogEntry {
+  ts: string;
+  source: "frontend" | "worker";
+  level: LogLevel;
+  event: string;
+  details?: Readonly<Record<string, unknown>>;
+}
+
+export type LogSink = (entry: LogEntry) => void;
+
 export interface ConsoleLoggerOptions {
   /** `"json"` emits a single formatted string (avoids Wrangler's escaped ANSI object inspector). */
   format?: "object" | "json";
+  /** Optional structured sink called alongside console output (used in local dev). */
+  sink?: LogSink;
 }
 
 /** Creates a console-backed Logger with `[timestamp] [scope] event` prefixes. */
@@ -16,12 +30,13 @@ export function createConsoleLogger(
   options: ConsoleLoggerOptions = {},
 ): Logger {
   const format = options.format ?? "object";
+  const sink = options.sink;
   return {
     info(event, details) {
-      writeLog("info", scope, event, details, format);
+      writeLog("info", scope, event, details, format, sink);
     },
     warn(event, details) {
-      writeLog("warn", scope, event, details, format);
+      writeLog("warn", scope, event, details, format, sink);
     },
   };
 }
@@ -32,18 +47,36 @@ function writeLog(
   event: string,
   details: Readonly<Record<string, unknown>> | undefined,
   format: "object" | "json",
+  sink: LogSink | undefined,
 ): void {
-  const prefix = `[${formatLogTimestamp()}] [${scope}] ${event}`;
+  const ts = formatLogTimestamp();
+  const prefix = `[${ts}] [${scope}] ${event}`;
   const writer = level === "warn" ? console.warn : console.info;
   if (details === undefined) {
     writer(prefix);
-    return;
-  }
-  if (format === "json") {
+  } else if (format === "json") {
     writer(`${prefix} ${JSON.stringify(details)}`);
-    return;
+  } else {
+    writer(prefix, details);
   }
-  writer(prefix, details);
+  if (sink !== undefined) {
+    const entry: LogEntry =
+      details === undefined
+        ? {
+            ts,
+            source: scope === "worker" ? "worker" : "frontend",
+            level,
+            event,
+          }
+        : {
+            ts,
+            source: scope === "worker" ? "worker" : "frontend",
+            level,
+            event,
+            details,
+          };
+    sink(entry);
+  }
 }
 
 export interface DebugEnvironment {
@@ -89,9 +122,10 @@ export function createNoopLogger(): Logger {
 export function createFrontendLogger(
   environment: DebugEnvironment,
   scope = "frontend",
+  options: Pick<ConsoleLoggerOptions, "sink"> = {},
 ): Logger {
   if (!shouldEnableDebugLogs(environment)) {
     return createNoopLogger();
   }
-  return createConsoleLogger(scope);
+  return createConsoleLogger(scope, options);
 }

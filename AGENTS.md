@@ -18,6 +18,7 @@ Offline-first TypeScript Czech mountain panorama & ambient audio viewer (ČT Spo
 - `src/contracts.ts` — shared domain types and dependency seams.
 - `src/catalog.ts` — static typed v1 Catalog of 14 verified Czech HLS Spots.
 - `tests/e2e/` — Playwright end-to-end tests.
+- `pnpm dev` / `.logs/dev.jsonl` — unified Vite + Worker dev server and JSONL logs (see [README.md](./README.md#debug-logging-and-observability)).
 
 ## Agent skills
 - **Issue tracker:** GitHub Issues (`jirigrill/mountain-panorama`) via `gh` CLI — see `docs/agents/issue-tracker.md`.

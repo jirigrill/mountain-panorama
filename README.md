@@ -9,7 +9,8 @@ Requires Node.js 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm exec vite          # Vite dev server
+pnpm dev                # Unified Vite + Worker dev server (writes .logs/dev.jsonl)
+pnpm exec vite          # Vite dev server only
 pnpm exec vite build    # Production SPA build into dist/
 pnpm exec vite preview  # Preview the production build
 pnpm exec vite build && pnpm exec wrangler dev  # Full Worker + remote R2 locally
@@ -39,7 +40,10 @@ without redeploying via either:
   (`localStorage.removeItem("panorama:debug")` turns them off again).
 
 In debug mode the console emits timestamped events for `VideoFeed`, `Conditions`, and
-`Soundtrack` activity. `conditions.response` includes `cacheControl`, `cfCacheStatus` from
+`Soundtrack` activity. When running `pnpm dev`, frontend `Logger` events, uncaught browser
+errors, and Worker logs/errors are also written to the gitignored unified JSONL file
+`.logs/dev.jsonl` (`{"ts","source","level","event","details"}`, truncated on startup and
+capped at 5 MB) so you or a coding agent can search them with `rg` or `jq`. `conditions.response` includes `cacheControl`, `cfCacheStatus` from
 the `Cf-Cache-Status` response header, and `age` from `Age` when present. Use these to
 distinguish frontend memory hits (`conditions.cache_hit`), Cloudflare edge results
 (`HIT` / `UPDATING` / `STALE` / `MISS` / `BYPASS`), and live ČHMÚ fetches.
