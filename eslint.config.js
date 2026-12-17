@@ -127,7 +127,7 @@ const noTestEnvInSrc = {
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "node_modules/**", "fixtures/**", ".sandcastle/**", ".wrangler/**"],
+    ignores: ["dist/**", "node_modules/**", "fixtures/**", ".sandcastle/**", ".wrangler/**", ".logs/**"],
   },
   {
     linterOptions: {
