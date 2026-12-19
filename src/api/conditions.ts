@@ -2,13 +2,11 @@ import { CATALOG } from "../catalog.js";
 import type { Conditions, FetchFn, Logger, Spot } from "../contracts.js";
 import {
   chmiDataUrl,
-  czechWeatherCondition,
   formatWindSpeed,
   latestObservation,
   parseChmiObservations,
   pragueDateStamp,
   previousDateStamp,
-  type ChmiFileKind,
   type ChmiObservation,
 } from "./chmi.js";
 
@@ -23,18 +21,19 @@ const CACHE_CONTROL =
 const NO_STORE = "no-store";
 const UPSTREAM_TIMEOUT_MS = 8_000;
 
-/** Observations older than a few upstream update cycles are treated as missing. */
-const MAX_OBSERVATION_AGE_MS: Readonly<Record<ChmiFileKind, number>> = {
-  "10m": 60 * 60_000,
-  "1h": 2 * 60 * 60_000,
-};
+/**
+ * ČHMÚ 10-minute files publish in hourly batches (HH:02 UTC with rows up to
+ * (HH-1):40:00Z), so a 2-hour freshness window covers normal publication lag
+ * while still rejecting genuinely offline stations.
+ */
+const MAX_OBSERVATION_AGE_MS = 2 * 60 * 60_000;
 
 /**
  * Stateless Web Fetch handler for the ČHMÚ Open Data Conditions proxy.
  *
  * Accepts either a Catalog Spot id (`?spot=`) or a verified station WSI pair
  * (`?weatherStationId=&snowStationId=`), fetches the recorded ČHMÚ 10-minute
- * and 1-hour files, and normalizes whatever is available into `Conditions`.
+ * files, and normalizes whatever is available into `Conditions`.
  */
 export async function handleApiRequest(
   request: Request,
@@ -147,8 +146,7 @@ function hasFreshMetrics(conditions: Conditions): boolean {
     conditions.temperatureC !== undefined ||
     conditions.snowDepthCm !== undefined ||
     conditions.windSpeedMs !== undefined ||
-    conditions.wind !== undefined ||
-    conditions.weatherCondition !== undefined
+    conditions.wind !== undefined
   );
 }
 
@@ -162,9 +160,6 @@ function summarizeConditions(conditions: Conditions): Record<string, unknown> {
   }
   if (conditions.wind !== undefined) {
     summary.wind = conditions.wind;
-  }
-  if (conditions.weatherCondition !== undefined) {
-    summary.weatherCondition = conditions.weatherCondition;
   }
   return summary;
 }
@@ -241,7 +236,6 @@ async function fetchConditions(
       return existing;
     }
     const request = fetchChmiFile(
-      "10m",
       stationId,
       dateStamp,
       fetchFn,
@@ -252,25 +246,17 @@ async function fetchConditions(
     return request;
   };
 
-  const [weatherFile, snowFile, synopticFile] = await Promise.all([
+  const [weatherFile, snowFile] = await Promise.all([
     fetchTenMinute(weatherStationId),
     fetchTenMinute(snowStationId),
-    fetchChmiFile("1h", weatherStationId, dateStamp, fetchFn, deadline, log),
   ]);
 
   const weather = freshObservations(
     parseChmiObservations(weatherFile.payload, weatherStationId),
-    "10m",
     nowMs,
   );
   const snow = freshObservations(
     parseChmiObservations(snowFile.payload, snowStationId),
-    "10m",
-    nowMs,
-  );
-  const synoptic = freshObservations(
-    parseChmiObservations(synopticFile.payload, weatherStationId),
-    "1h",
     nowMs,
   );
 
@@ -279,9 +265,6 @@ async function fetchConditions(
   const wind = latestObservation(weather, ["F", "Fprum"]);
   const snowDepth =
     latestObservation(snow, ["SCEa"]) ?? latestObservation(weather, ["SCEa"]);
-  const weatherCondition = czechWeatherCondition(
-    latestObservation(synoptic, ["ww"])?.value,
-  );
 
   if (temperature !== undefined) {
     conditions.temperatureC = temperature.value;
@@ -293,25 +276,20 @@ async function fetchConditions(
   if (snowDepth !== undefined) {
     conditions.snowDepthCm = snowDepth.value;
   }
-  if (weatherCondition !== undefined) {
-    conditions.weatherCondition = weatherCondition;
-  }
 
   return {
     conditions,
-    upstreamError:
-      weatherFile.hadError || snowFile.hadError || synopticFile.hadError,
+    upstreamError: weatherFile.hadError || snowFile.hadError,
   };
 }
 
 function freshObservations(
   observations: ReadonlyMap<string, ChmiObservation>,
-  kind: ChmiFileKind,
   nowMs: number,
 ): ReadonlyMap<string, ChmiObservation> {
   const fresh = new Map<string, ChmiObservation>();
   for (const [element, observation] of observations) {
-    if (nowMs - observation.observedAtMs <= MAX_OBSERVATION_AGE_MS[kind]) {
+    if (nowMs - observation.observedAtMs <= MAX_OBSERVATION_AGE_MS) {
       fresh.set(element, observation);
     }
   }
@@ -324,7 +302,6 @@ type ChmiFetchResult =
   | { status: "error" };
 
 async function fetchChmiFile(
-  kind: ChmiFileKind,
   stationId: string,
   dateStamp: string,
   fetchFn: FetchFn,
@@ -332,7 +309,7 @@ async function fetchChmiFile(
   log?: Logger,
 ): Promise<FetchedChmiFile> {
   const current = await fetchChmiJson(
-    chmiDataUrl(kind, stationId, dateStamp),
+    chmiDataUrl(stationId, dateStamp),
     fetchFn,
     deadline,
     log,
@@ -344,7 +321,7 @@ async function fetchChmiFile(
     return { payload: null, hadError: true };
   }
   const previous = await fetchChmiJson(
-    chmiDataUrl(kind, stationId, previousDateStamp(dateStamp)),
+    chmiDataUrl(stationId, previousDateStamp(dateStamp)),
     fetchFn,
     deadline,
     log,

@@ -35,7 +35,7 @@ test("boots offline with the first Spot, Czech Overlay, and zero errors", async 
   await expect(page.locator(".lower-third-metric-value")).toContainText(["-3,5 °C"]);
   await expect(
     page.locator(".lower-third-metric-label", { hasText: "Počasí" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(page.locator(".lower-third-metric-label", { hasText: "Sníh" })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("--");
 

@@ -13,7 +13,6 @@ interface ConditionsPayload {
   snowDepthCm?: unknown;
   windSpeedMs?: unknown;
   wind?: unknown;
-  weatherCondition?: unknown;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -25,8 +24,7 @@ function hasFreshMetric(payload: ConditionsPayload): boolean {
     typeof payload.temperatureC === "number" ||
     typeof payload.snowDepthCm === "number" ||
     typeof payload.windSpeedMs === "number" ||
-    typeof payload.wind === "string" ||
-    typeof payload.weatherCondition === "string"
+    typeof payload.wind === "string"
   );
 }
 
@@ -118,6 +116,7 @@ test.describe("Live Conditions API and edge caching", () => {
         hasFreshMetric(payload) &&
         cacheControl === CONDITIONS_CACHE_CONTROL
       ) {
+        expect(payload).not.toHaveProperty("weatherCondition");
         matchedPath = path;
         break;
       }

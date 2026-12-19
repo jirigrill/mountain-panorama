@@ -1,13 +1,9 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
-import type { Conditions, FetchFn } from "../src/contracts.js";
+import type { Conditions, FetchFn, Logger } from "../src/contracts.js";
 import { handleApiRequest } from "../src/api/conditions.js";
-import {
-  czechWeatherCondition,
-  pragueDateStamp,
-  previousDateStamp,
-} from "../src/api/chmi.js";
+import { pragueDateStamp, previousDateStamp } from "../src/api/chmi.js";
 
 const FIXTURES = new URL("./fixtures/chmi/", import.meta.url);
 const RECORDED_AT = new Date("2026-12-10T21:00:00Z");
@@ -40,25 +36,8 @@ function freshFixture(name: string, newestAtMs: number): Response {
 const PRADED_WEATHER_STATION = "0-203-0-11735";
 const PRADED_SNOW_STATION = "0-203-0-20201004002";
 const WRONG_STATION = "0-203-0-99999";
-const ELEMENTS = ["T", "F", "Fprum", "SCEa", "ww", "X"] as const;
-const TEN_MINUTE_MAX_AGE_MS = 60 * 60_000;
-const DOCUMENTED_CONDITIONS = new Set([
-  "Jasno",
-  "Polojasno",
-  "Oblačno",
-  "Zataženo",
-  "Mlha",
-  "Mrznoucí mrholení",
-  "Mrznoucí déšť",
-  "Sněhová zrna",
-  "Mrholení",
-  "Déšť",
-  "Sněžení",
-  "Přeháňky",
-  "Sněhové přeháňky",
-  "Kroupy",
-  "Bouřka",
-]);
+const ELEMENTS = ["T", "F", "Fprum", "SCEa", "X"] as const;
+const TEN_MINUTE_MAX_AGE_MS = 2 * 60 * 60_000;
 
 const pragueDayFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/Prague",
@@ -181,19 +160,18 @@ function createFixtureFetch(options: FakeFetchOptions = {}): {
       return overridden;
     }
 
-    const match = /\/data\/(10m|1h)-(.+)-(\d{8})\.json$/.exec(url);
+    const match = /\/data\/10m-(.+)-(\d{8})\.json$/.exec(url);
     if (!match) {
       return new Response(fixture("upstream-404.html"), { status: 404 });
     }
 
-    const kind = match[1];
-    const station = match[2];
-    const dateStamp = match[3];
-    if (kind === undefined || station === undefined || dateStamp === undefined) {
+    const station = match[1];
+    const dateStamp = match[2];
+    if (station === undefined || dateStamp === undefined) {
       return new Response(fixture("upstream-404.html"), { status: 404 });
     }
 
-    const fixtureName = `${kind}-${station}-${dateStamp}.json`;
+    const fixtureName = `10m-${station}-${dateStamp}.json`;
     try {
       return new Response(fixture(fixtureName), {
         status: 200,
@@ -213,10 +191,11 @@ function createFixtureFetch(options: FakeFetchOptions = {}): {
 async function getConditions(
   spot: string,
   fetchFn: FetchFn,
+  log?: Logger,
 ): Promise<{ response: Response; body: Conditions }> {
   const response = await handleApiRequest(
     new Request(`${CONDITIONS_URL}?spot=${spot}`),
-    { fetch: fetchFn },
+    log === undefined ? { fetch: fetchFn } : { fetch: fetchFn, log },
   );
   const body = (await response.json()) as Conditions;
   return { response, body };
@@ -251,87 +230,96 @@ describe("handleApiRequest /api/conditions", () => {
       snowDepthCm: 34,
       fetchedAtMs: RECORDED_AT.getTime(),
     });
-    expect(calls.map((call) => call.url)).toEqual(
-      expect.arrayContaining([
-        "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-11640-20261210.json",
-        "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-10501021001-20261210.json",
-        "https://opendata.chmi.cz/meteorology/climate/now/data/1h-0-203-0-11640-20261210.json",
-      ]),
-    );
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-11640-20261210.json",
+      "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-10501021001-20261210.json",
+    ]);
+    expect(body).not.toHaveProperty("weatherCondition");
   });
 
-  it("uses the 1-hour synoptic ww code for a Czech weather condition and omits missing snow", async () => {
-    const { fetch } = createFixtureFetch();
+  it("fetches only 10m files, omits missing snow, and excludes weatherCondition from response and logs", async () => {
+    const { fetch, calls } = createFixtureFetch();
+    const infoLogs: Array<{ event: string; details?: Readonly<Record<string, unknown>> }> = [];
+    const log: Logger = {
+      info: (event, details) => {
+        infoLogs.push({ event, details });
+      },
+      warn: () => {},
+    };
 
-    const { response, body } = await getConditions("praded-vysilac", fetch);
+    const { response, body } = await getConditions("praded-vysilac", fetch, log);
 
     expect(response.status).toBe(200);
     expect(body).toEqual({
       temperatureC: -3,
       windSpeedMs: 14.4,
       wind: "14,4 m/s",
-      weatherCondition: "Sněžení",
       fetchedAtMs: RECORDED_AT.getTime(),
     });
     expect(body).not.toHaveProperty("snowDepthCm");
-  });
-
-  it("omits stale 10-minute observations while keeping fresh hourly conditions", async () => {
-    const staleNowMs = RECORDED_AT.getTime() + 41 * 60_000;
-    vi.setSystemTime(new Date(staleNowMs));
-    const { fetch } = createFixtureFetch();
-
-    const { body } = await getConditions("praded-vysilac", fetch);
-
-    expect(body).toEqual({
-      weatherCondition: "Sněžení",
-      fetchedAtMs: staleNowMs,
+    expect(body).not.toHaveProperty("weatherCondition");
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-11735-20261210.json",
+      "https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-20201004002-20261210.json",
+    ]);
+    expect(calls.some((call) => call.url.includes("/1h-"))).toBe(false);
+    const responseLog = infoLogs.find(
+      (entry) => entry.event === "api.response",
+    );
+    expect(responseLog?.details?.conditions).toEqual({
+      temperatureC: -3,
+      wind: "14,4 m/s",
     });
   });
 
-  it("keeps 10-minute and hourly observations through their 60-minute and 2-hour freshness boundaries", async () => {
-    const atTenMinuteBoundary = RECORDED_AT.getTime() + 40 * 60_000;
-    vi.setSystemTime(new Date(atTenMinuteBoundary));
-    const first = createFixtureFetch();
-    const boundary = await getConditions("praded-vysilac", first.fetch);
-    expect(boundary.response.status).toBe(200);
-    expect(boundary.body).toMatchObject({
+  it("accepts 10-minute observations during ČHMÚ's hourly upload lag and up to the 2-hour freshness boundary", async () => {
+    // Fixture latest row is 20:40:00Z; 22:00:00Z is 80 min old (within HH:02 upload lag).
+    const duringHourlyLag = RECORDED_AT.getTime() + 60 * 60_000;
+    vi.setSystemTime(new Date(duringHourlyLag));
+    const lag = await getConditions("praded-vysilac", createFixtureFetch().fetch);
+    expect(lag.response.status).toBe(200);
+    expect(lag.response.headers.get("cache-control")).toBe(
+      "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800",
+    );
+    expect(lag.body).toEqual({
       temperatureC: -3,
       windSpeedMs: 14.4,
-      weatherCondition: "Sněžení",
+      wind: "14,4 m/s",
+      fetchedAtMs: duringHourlyLag,
     });
 
-    const justPastTenMinuteBoundary = atTenMinuteBoundary + 1;
-    vi.setSystemTime(new Date(justPastTenMinuteBoundary));
-    const second = createFixtureFetch();
-    const past = await getConditions("praded-vysilac", second.fetch);
-    expect(past.response.status).toBe(200);
-    expect(past.body).toEqual({
-      weatherCondition: "Sněžení",
-      fetchedAtMs: justPastTenMinuteBoundary,
+    // 22:40:00Z is exactly 120 min (2 hours) after 20:40:00Z.
+    const atTwoHourBoundary = RECORDED_AT.getTime() + 100 * 60_000;
+    vi.setSystemTime(new Date(atTwoHourBoundary));
+    const boundary = await getConditions(
+      "praded-vysilac",
+      createFixtureFetch().fetch,
+    );
+    expect(boundary.response.status).toBe(200);
+    expect(boundary.response.headers.get("cache-control")).toBe(
+      "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800",
+    );
+    expect(boundary.body).toEqual({
+      temperatureC: -3,
+      windSpeedMs: 14.4,
+      wind: "14,4 m/s",
+      fetchedAtMs: atTwoHourBoundary,
     });
 
-    const atHourlyBoundary = RECORDED_AT.getTime() + 60 * 60_000;
-    vi.setSystemTime(new Date(atHourlyBoundary));
-    const third = createFixtureFetch();
-    const hourly = await getConditions("praded-vysilac", third.fetch);
-    expect(hourly.response.status).toBe(200);
-    expect(hourly.body).toEqual({
-      weatherCondition: "Sněžení",
-      fetchedAtMs: atHourlyBoundary,
-    });
-
-    const pastHourlyBoundary = atHourlyBoundary + 1;
-    vi.setSystemTime(new Date(pastHourlyBoundary));
-    const fourth = createFixtureFetch();
-    const stale = await getConditions("praded-vysilac", fourth.fetch);
+    // 1 ms past the 2-hour boundary is stale.
+    const pastTwoHourBoundary = atTwoHourBoundary + 1;
+    vi.setSystemTime(new Date(pastTwoHourBoundary));
+    const stale = await getConditions(
+      "praded-vysilac",
+      createFixtureFetch().fetch,
+    );
     expect(stale.response.status).toBe(200);
-    expect(stale.body).toEqual({ fetchedAtMs: pastHourlyBoundary });
+    expect(stale.body).toEqual({ fetchedAtMs: pastTwoHourBoundary });
     expect(stale.response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("returns 200 with an empty no-store payload when upstream succeeds with no fresh observations", async () => {
-    const staleNowMs = RECORDED_AT.getTime() + 61 * 60_000;
+    const staleNowMs = RECORDED_AT.getTime() + 101 * 60_000;
     vi.setSystemTime(new Date(staleNowMs));
     const { fetch } = createFixtureFetch();
 
@@ -358,7 +346,7 @@ describe("handleApiRequest /api/conditions", () => {
   it("degrades to a partial Conditions response when one upstream file fails", async () => {
     const { fetch } = createFixtureFetch({
       override: (url) =>
-        url.includes("10m-0-203-0-11640") || url.includes("1h-0-203-0-11640")
+        url.includes("10m-0-203-0-11640")
           ? new Response("upstream down", { status: 503 })
           : undefined,
     });
@@ -423,7 +411,7 @@ describe("handleApiRequest /api/conditions", () => {
 
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(upstreamResponses).toHaveLength(6);
+    expect(upstreamResponses).toHaveLength(4);
     for (const upstream of upstreamResponses) {
       expect(upstream.bodyUsed).toBe(true);
     }
@@ -669,17 +657,16 @@ describe("handleApiRequest /api/conditions", () => {
         if (url.endsWith("-20261211.json")) {
           return new Response(fixture("upstream-404.html"), { status: 404 });
         }
-        const match = /\/data\/(10m|1h)-(.+)-20261210\.json$/.exec(url);
+        const match = /\/data\/10m-(.+)-20261210\.json$/.exec(url);
         if (match === null) {
           return undefined;
         }
-        const kind = match[1];
-        const station = match[2];
-        if (kind === undefined || station === undefined) {
+        const station = match[1];
+        if (station === undefined) {
           return undefined;
         }
         return freshFixture(
-          `${kind}-${station}-20261210.json`,
+          `10m-${station}-20261210.json`,
           new Date("2026-12-10T23:25:00Z").getTime(),
         );
       },
@@ -739,28 +726,6 @@ describe("handleApiRequest /api/conditions", () => {
       expect(pragueDateStamp(Date.parse(iso))).toBe(stamp);
       expect(previousDateStamp(stamp)).toBe(previous);
     }
-  });
-
-  it("maps weather codes only to documented Czech labels", () => {
-    fc.assert(
-      fc.property(
-        fc.oneof(
-          fc.integer(),
-          fc.double({ noNaN: true, noDefaultInfinity: true }),
-          fc.constant(Number.NaN),
-          fc.constant(Number.POSITIVE_INFINITY),
-          fc.constant(Number.NEGATIVE_INFINITY),
-          fc.constant(undefined),
-        ),
-        (code) => {
-          const label = czechWeatherCondition(code);
-          expect(label === undefined || DOCUMENTED_CONDITIONS.has(label)).toBe(
-            true,
-          );
-        },
-      ),
-      { seed: 42, numRuns: 100 },
-    );
   });
 
   it("normalizes structured ČHMÚ envelopes with latest-row-wins and blank omission", async () => {
@@ -866,9 +831,7 @@ describe("handleApiRequest /api/conditions", () => {
             expect(Number.isFinite(metric)).toBe(true);
           }
         }
-        if (body.weatherCondition !== undefined) {
-          expect(DOCUMENTED_CONDITIONS.has(body.weatherCondition)).toBe(true);
-        }
+        expect("weatherCondition" in body).toBe(false);
 
         if (structured) {
           const temperature = expectedMetric(

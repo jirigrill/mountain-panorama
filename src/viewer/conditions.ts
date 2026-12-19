@@ -93,8 +93,7 @@ function hasAnyMetric(conditions: Conditions): boolean {
     conditions.temperatureC !== undefined ||
     conditions.snowDepthCm !== undefined ||
     conditions.windSpeedMs !== undefined ||
-    conditions.wind !== undefined ||
-    conditions.weatherCondition !== undefined
+    conditions.wind !== undefined
   );
 }
 
@@ -115,7 +114,6 @@ function mapConditions(payload: unknown): Conditions | null {
   const snowDepthCm = finiteNumber(payload.snowDepthCm);
   const windSpeedMs = finiteNumber(payload.windSpeedMs);
   const wind = nonEmptyString(payload.wind);
-  const weatherCondition = nonEmptyString(payload.weatherCondition);
 
   if (temperatureC !== null) {
     conditions.temperatureC = temperatureC;
@@ -128,9 +126,6 @@ function mapConditions(payload: unknown): Conditions | null {
   }
   if (wind !== null) {
     conditions.wind = wind;
-  }
-  if (weatherCondition !== null) {
-    conditions.weatherCondition = weatherCondition;
   }
 
   return conditions;
