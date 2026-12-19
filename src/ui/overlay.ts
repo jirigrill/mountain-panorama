@@ -198,13 +198,6 @@ function collectMetrics(overlay: Overlay): OverlayMetric[] {
       variant: "small",
     });
   }
-  if (overlay.weatherCondition !== undefined) {
-    metrics.push({
-      label: "Počasí",
-      value: overlay.weatherCondition,
-      variant: "small",
-    });
-  }
 
   return metrics;
 }

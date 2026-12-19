@@ -223,7 +223,7 @@ describe("ViewerController Conditions pre-fetch", () => {
     viewer.stop();
   });
 
-  it("renders prefetched Conditions on the incoming Overlay after switching", async () => {
+  it("renders prefetched Conditions on the incoming Overlay after switching and ignores unexpected weatherCondition", async () => {
     const nextSpot = spotAt(1);
     const { fetchFn } = createConditionsFetch((url) =>
       Promise.resolve(
@@ -252,16 +252,33 @@ describe("ViewerController Conditions pre-fetch", () => {
       temperatureC: -4.2,
       snowDepthCm: 24,
       wind: "2,5 m/s",
-      weatherCondition: "Sněžení",
     });
+    expect(viewer.getState().conditions).not.toHaveProperty("weatherCondition");
     expect(viewer.getState().overlay).toMatchObject({
       temperatureC: -4.2,
       snowDepthCm: 24,
       wind: "2,5 m/s",
-      weatherCondition: "Sněžení",
     });
+    expect(viewer.getState().overlay).not.toHaveProperty("weatherCondition");
 
     viewer.stop();
+  });
+
+  it("ignores payloads that contain only an unexpected weatherCondition field", async () => {
+    const spot = spotAt(0);
+    const conditions = await fetchSpotConditions(
+      spot,
+      () =>
+        Promise.resolve(
+          rawJsonResponse({
+            weatherCondition: "Sněžení",
+            fetchedAtMs: Date.now(),
+          }),
+        ),
+      new AbortController().signal,
+    );
+
+    expect(conditions).toBeNull();
   });
 
   it("keeps the incoming Spot live when the Conditions request rejects", async () => {
@@ -799,18 +816,16 @@ describe("ViewerController Conditions pre-fetch", () => {
               expect(Number.isFinite(metric)).toBe(true);
             }
           }
-          for (const label of [conditions.wind, conditions.weatherCondition]) {
-            if (label !== undefined) {
-              expect(label.trim()).not.toBe("");
-            }
+          if (conditions.wind !== undefined) {
+            expect(conditions.wind.trim()).not.toBe("");
           }
+          expect("weatherCondition" in conditions).toBe(false);
         }
 
         const raw = recordOf(payload);
         const rawTemperature = raw.temperatureC;
         const rawSnow = raw.snowDepthCm;
         const rawWind = raw.wind;
-        const rawWeather = raw.weatherCondition;
         const overlay = createOverlay(spot, conditions, 0);
 
         expect(overlay.temperatureC).toBe(
@@ -828,11 +843,7 @@ describe("ViewerController Conditions pre-fetch", () => {
             ? rawWind
             : undefined,
         );
-        expect(overlay.weatherCondition).toBe(
-          typeof rawWeather === "string" && rawWeather.trim() !== ""
-            ? rawWeather
-            : undefined,
-        );
+        expect("weatherCondition" in overlay).toBe(false);
       }),
       { seed: 42, numRuns: 100 },
     );

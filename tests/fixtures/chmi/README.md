@@ -14,7 +14,5 @@ values arrays are trimmed to the handful of observations needed by the offline
 | `10m-0-203-0-10501021001-20261210.json` | Černá hora (`0-203-0-10501021001`) | snow-station `SCEa` snow depth |
 | `10m-0-203-0-11735-20261210.json` | Praděd (`0-203-0-11735`) | 10-minute temperature and strong mountain wind |
 | `10m-0-203-0-20201004002-20261210.json` | Malý Děd (`0-203-0-20201004002`) | recorded missing `SCEa`/`T` values |
-| `1h-0-203-0-11735-20261210.json` | Praděd (`0-203-0-11735`) | synoptic `ww` weather-condition codes |
-| `1h-0-203-0-11640-20261210.json` | Labská bouda (`0-203-0-11640`) | 1-hour file without a `ww` condition |
 | `upstream-404.html` | ČHMÚ nginx | recorded upstream failure body |
 | `malformed-response.json` | — | truncated JSON failure fixture |

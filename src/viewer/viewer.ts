@@ -122,9 +122,6 @@ export function createOverlay(
   if (isNonEmptyString(conditions.wind)) {
     overlay.wind = conditions.wind;
   }
-  if (isNonEmptyString(conditions.weatherCondition)) {
-    overlay.weatherCondition = conditions.weatherCondition;
-  }
 
   return overlay;
 }

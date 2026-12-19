@@ -120,7 +120,6 @@ describe("createOverlay", () => {
       temperatureC: -3.5,
       snowDepthCm: 18,
       wind: "3,5 m/s",
-      weatherCondition: "Sněžení",
       fetchedAtMs: Date.now(),
     });
 
@@ -133,7 +132,6 @@ describe("createOverlay", () => {
       temperatureC: -3.5,
       snowDepthCm: 18,
       wind: "3,5 m/s",
-      weatherCondition: "Sněžení",
       localTime: "22:00",
     });
   });
@@ -143,7 +141,6 @@ describe("createOverlay", () => {
       temperatureC: undefined,
       snowDepthCm: 0,
       wind: "",
-      weatherCondition: "",
       fetchedAtMs: 1,
     });
 

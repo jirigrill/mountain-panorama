@@ -62,7 +62,6 @@ export interface Conditions {
   snowDepthCm?: number;
   windSpeedMs?: number;
   wind?: string;
-  weatherCondition?: string;
   fetchedAtMs: number;
 }
 
@@ -75,7 +74,6 @@ export interface Overlay {
   temperatureC?: number;
   snowDepthCm?: number;
   wind?: string;
-  weatherCondition?: string;
   localTime?: string;
 }
 
