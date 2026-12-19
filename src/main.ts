@@ -13,14 +13,22 @@ import {
   renderTotalOutage,
   updateOverlay,
 } from "./ui/overlay.js";
+import {
+  BrowserFullscreenHost,
+  FullscreenController,
+  isEditableEventTarget,
+  isFullscreenShortcut,
+  renderFullscreenControl,
+} from "./ui/fullscreen.js";
 import { renderSoundtrackHint } from "./ui/soundtrack-hint.js";
 import { ViewerController } from "./viewer/viewer.js";
 
 const stage = document.querySelector<HTMLElement>("#stage");
 const overlayRoot = document.querySelector<HTMLElement>("#overlay-root");
 const soundtrackHintRoot = document.querySelector<HTMLElement>("#soundtrack-hint-root");
+const fullscreenControlRoot = document.querySelector<HTMLElement>("#fullscreen-control-root");
 
-if (!stage || !overlayRoot || !soundtrackHintRoot) {
+if (!stage || !overlayRoot || !soundtrackHintRoot || !fullscreenControlRoot) {
   throw new Error("Mountain Panorama root elements are missing");
 }
 
@@ -151,5 +159,37 @@ document.addEventListener("visibilitychange", () => {
   viewer.handleVisibilityChange(document.hidden);
 });
 
+const fullscreen = new FullscreenController({
+  host: new BrowserFullscreenHost(),
+  log,
+  onState: (state) => {
+    renderFullscreenControl(fullscreenControlRoot, state, () => {
+      void fullscreen.toggle();
+    });
+  },
+});
+
+document.addEventListener(
+  "pointermove",
+  () => {
+    fullscreen.handleActivity();
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "pointerdown",
+  () => {
+    fullscreen.handleActivity();
+  },
+  { passive: true },
+);
+document.addEventListener("keydown", (event) => {
+  if (isFullscreenShortcut(event, isEditableEventTarget(event.target))) {
+    event.preventDefault();
+    void fullscreen.toggle();
+  }
+});
+
 viewer.start(document.hidden);
 soundtrack.start();
+fullscreen.start();
