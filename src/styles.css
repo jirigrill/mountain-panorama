@@ -355,3 +355,89 @@ body {
     transform: translateY(0);
   }
 }
+
+html.fullscreen-cursor-hidden,
+html.fullscreen-cursor-hidden * {
+  cursor: none !important;
+}
+
+.fullscreen-control-root {
+  position: fixed;
+  top: clamp(18px, 3vh, 34px);
+  right: clamp(24px, 3.5vw, 64px);
+  z-index: 25;
+  pointer-events: none;
+}
+
+.fullscreen-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(9, 17, 30, 0.68);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  color: rgba(248, 250, 252, 0.92);
+  font-family: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.fullscreen-button:hover {
+  background: rgba(15, 28, 48, 0.86);
+  border-color: rgba(125, 211, 252, 0.45);
+  transform: scale(1.04);
+}
+
+.fullscreen-button:focus-visible {
+  outline: 2px solid var(--alpine-blue);
+  outline-offset: 2px;
+}
+
+.fullscreen-button.is-idle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fullscreen-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fullscreen-tooltip {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10px);
+  transform: translateY(-50%) translateX(4px);
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(9, 17, 30, 0.88);
+  color: rgba(248, 250, 252, 0.92);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+
+.fullscreen-button:hover .fullscreen-tooltip,
+.fullscreen-button:focus-visible .fullscreen-tooltip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}

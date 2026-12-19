@@ -134,3 +134,21 @@ export interface SoundtrackPlayer {
   onError(handler: (error: unknown) => void): void;
   destroy(): void;
 }
+
+export interface FullscreenState {
+  supported: boolean;
+  active: boolean;
+  /** True while the fullscreen toggle button should be visible. */
+  controlVisible: boolean;
+  /** True while the mouse cursor should be hidden (fullscreen and idle). */
+  cursorHidden: boolean;
+}
+
+/** Minimal injected seam over the browser Fullscreen API. */
+export interface FullscreenHost {
+  readonly isSupported: boolean;
+  isFullscreen(): boolean;
+  enter(): Promise<void>;
+  exit(): Promise<void>;
+  onChange(handler: () => void): () => void;
+}
