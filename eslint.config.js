@@ -171,7 +171,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/viewer/**/*.ts", "src/api/**/*.ts"],
+    files: ["src/viewer/**/*.ts", "src/api/**/*.ts", "src/audio/**/*.ts"],
     rules: {
       "no-restricted-globals": [
         "error",
