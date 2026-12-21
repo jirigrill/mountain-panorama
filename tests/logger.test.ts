@@ -132,7 +132,7 @@ describe("logger", () => {
     expect(apiEntries[0]?.details).toMatchObject({
       spot: spot.id,
       status: 200,
-      source: "chmi-live",
+      source: "conditions-live",
       cacheControl: "no-store",
       conditions: {},
     });
@@ -167,7 +167,7 @@ describe("logger", () => {
     expect(apiEntries[0]?.details).toMatchObject({
       spot: spot.id,
       status: 503,
-      source: "chmi-live",
+      source: "conditions-live",
       cacheControl: "no-store",
       error: "upstream_unavailable",
     });

@@ -34,16 +34,17 @@ export function chmiDataUrl(stationId: string, dateStamp: string): string {
 }
 
 /**
- * Latest observation for each element in one ČHMÚ station file.
+ * Latest non-empty finite observation for each element in one ČHMÚ station file.
  *
- * ČHMÚ pads missing sensors with empty strings. A blank latest reading is a
- * genuinely missing metric, so an older finite reading never masks it.
+ * ČHMÚ often pads trailing 10-minute slots with empty strings before sensors
+ * report, so trailing blanks must not mask a recent valid reading. Freshness
+ * enforcement happens downstream per metric.
  */
 export function parseChmiObservations(
   payload: unknown,
   stationId: string,
 ): ReadonlyMap<string, ChmiObservation> {
-  const latestRows = new Map<string, { rawValue: unknown; observedAtMs: number }>();
+  const observations = new Map<string, ChmiObservation>();
 
   for (const row of extractRows(payload)) {
     if (!Array.isArray(row) || row.length < 4) {
@@ -64,19 +65,17 @@ export function parseChmiObservations(
       continue;
     }
 
-    const previous = latestRows.get(element);
+    const value = toFiniteNumber(rawValue);
+    if (value === null) {
+      continue;
+    }
+
+    const previous = observations.get(element);
     if (previous === undefined || observedAtMs > previous.observedAtMs) {
-      latestRows.set(element, { rawValue, observedAtMs });
+      observations.set(element, { value, observedAtMs });
     }
   }
 
-  const observations = new Map<string, ChmiObservation>();
-  for (const [element, row] of latestRows) {
-    const value = toFiniteNumber(row.rawValue);
-    if (value !== null) {
-      observations.set(element, { value, observedAtMs: row.observedAtMs });
-    }
-  }
   return observations;
 }
 

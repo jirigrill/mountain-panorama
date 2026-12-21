@@ -1,4 +1,14 @@
-import type { Catalog } from "./contracts.js";
+import type { Catalog, ObservationSource } from "./contracts.js";
+
+const chmi = (stationId: string): ObservationSource => ({
+  provider: "chmi-10m",
+  stationId,
+});
+
+const dwd = (stationId: string): ObservationSource => ({
+  provider: "dwd-poi",
+  stationId,
+});
 
 /**
  * Curated v1 Catalog of 14 verified Czech mountain HLS Spots.
@@ -6,190 +16,260 @@ import type { Catalog } from "./contracts.js";
  * Order is deterministic and region-grouped for the broadcast tour:
  * Krkonoše (5) → Krušné hory (4) → Jeseníky (4) → Beskydy (1).
  *
- * Streams and ČHMÚ station WSIs were verified against
- * docs/research/czech-hls-ipcamlive-streams.md (branch research/czech-hls-ipcamlive-streams).
+ * Each Spot defines:
+ * - `coordinates` (`{ lat, lon }`) and `elevationMeters`: verified location used to audit proximity/elevation guardrails (ADR-0003).
+ * - `feed`: live HLS `.m3u8` stream URL.
+ * - `sources`: per-metric (`temperature`, `wind`, `snowDepth`) ordered list of `ObservationSource` bindings
+ *   tried sequentially (primary → backup) at runtime; an empty list `[]` deliberately omits that metric.
+ *
+ * Manual upstream inspection examples (how the Worker fetches raw data):
+ * - `chmi-10m` (ČHMÚ 10-minute JSON, Czech local date `YYYYMMDD`, elements `T`, `F`/`Fprum`, `SCEa`):
+ *   https://opendata.chmi.cz/meteorology/climate/now/data/10m-0-203-0-11640-20261221.json
+ * - `dwd-poi` (DWD Open Data hourly CSV, columns `dry_bulb_temperature_at_2_meter_above_ground`,
+ *   `mean_wind_speed_during last_10_min_at_10_meters_above_ground` [km/h → m/s], `total_snow_depth` [cm]):
+ *   https://opendata.dwd.de/weather/weather_reports/poi/10578-BEOB.csv
+ *
+ * Audit existing Spots or find sources for a new Spot:
+ *   pnpm audit:sources
+ *   pnpm audit:sources --lat 50.7360 --lon 15.7397 --elev 1603 --name "Sněžka"
  */
 export const CATALOG: Catalog = [
   {
     id: "lysa-hora-rokytnice",
     name: "Lysá hora (Rokytnice n. J.)",
     region: "Krkonoše",
+    coordinates: { lat: 50.7539, lon: 15.5097 },
     elevationMeters: 1312,
     operator: "NETAIR, s.r.o.",
     feed: {
       url: "https://cams-1.netair.net/nhr-rokytnice-nad-jizerou-lysa-hora/index.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11640",
-    snowStationId: "0-203-0-10501021001",
+    sources: {
+      temperature: [chmi("0-203-0-11640"), chmi("0-203-0-11633")],
+      wind: [chmi("0-203-0-11640"), chmi("0-203-0-11633")],
+      snowDepth: [chmi("0-203-0-11640"), chmi("0-203-0-11633")],
+    },
   },
   {
     id: "dvoracky-panorama",
     name: "Dvoračky Panorama",
     region: "Krkonoše",
+    coordinates: { lat: 50.747, lon: 15.5119 },
     elevationMeters: 1140,
     operator: "NETAIR, s.r.o.",
     feed: {
       url: "https://cams-1.netair.net/dvoracky-panorama/index.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11640",
-    snowStationId: "0-203-0-10501021001",
+    sources: {
+      temperature: [chmi("0-203-0-10501021001"), chmi("0-203-0-10102002001")],
+      wind: [chmi("0-203-0-11640")],
+      snowDepth: [chmi("0-203-0-10501021001"), chmi("0-203-0-10102002001")],
+    },
   },
   {
     id: "cerny-dul-lanovka",
     name: "Černý Důl – Lanovka",
     region: "Krkonoše",
+    coordinates: { lat: 50.6351, lon: 15.7096 },
     elevationMeters: 680,
     operator: "NETAIR, s.r.o.",
     feed: {
       url: "https://cams-1.netair.net/cerny-dul-lanovka/index.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11637",
-    snowStationId: "0-203-0-10102004001",
+    sources: {
+      temperature: [chmi("0-203-0-10102027001"), chmi("0-20000-0-11643")],
+      wind: [chmi("0-203-0-10102027001"), chmi("0-20000-0-11643")],
+      snowDepth: [chmi("0-203-0-10102027001")],
+    },
   },
   {
     id: "paseky-nad-jizerou-lanovka",
     name: "Paseky nad Jizerou – Lanovka",
     region: "Krkonoše",
+    coordinates: { lat: 50.7392, lon: 15.3937 },
     elevationMeters: 740,
     operator: "NETAIR, s.r.o.",
     feed: {
       url: "https://cams-1.netair.net/paseky-nad-jizerou-vlek-lanovka/index.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11606",
-    snowStationId: "0-203-0-10501066001",
+    sources: {
+      temperature: [chmi("0-203-0-11606"), chmi("0-203-0-11605")],
+      wind: [chmi("0-203-0-11606"), chmi("0-203-0-11605")],
+      snowDepth: [chmi("0-203-0-10501066001"), chmi("0-203-0-11606")],
+    },
   },
   {
     id: "vysoke-nad-jizerou-sachty",
     name: "Vysoké n. J. – Šachty",
     region: "Krkonoše",
+    coordinates: { lat: 50.6864, lon: 15.401 },
     elevationMeters: 660,
     operator: "NETAIR, s.r.o.",
     feed: {
       url: "https://cams-1.netair.net/skiareal-sachty-petruskovy-vrchy/index.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11606",
-    snowStationId: "0-203-0-10501078001",
+    sources: {
+      temperature: [chmi("0-203-0-11606"), chmi("0-203-0-11605")],
+      wind: [chmi("0-203-0-11606"), chmi("0-203-0-11605")],
+      snowDepth: [chmi("0-203-0-10501078001"), chmi("0-203-0-11606")],
+    },
   },
   {
     id: "klinovec-ptz-jachymovska",
     name: "Klínovec – PTZ Jáchymovská",
     region: "Krušné hory",
+    coordinates: { lat: 50.3962, lon: 12.968 },
     elevationMeters: 1244,
     operator: "Skiareál Klínovec",
     feed: {
       url: "https://stream.mycrony.cz/webcam/klinovec_ptz4_jach.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11420",
-    snowStationId: "0-203-0-11430",
+    sources: {
+      temperature: [chmi("0-203-0-11420"), dwd("10578")],
+      wind: [chmi("0-203-0-11420"), dwd("10578")],
+      snowDepth: [dwd("10578")],
+    },
   },
   {
     id: "klinovec-premostena",
     name: "Klínovec – Přemostěná",
     region: "Krušné hory",
+    coordinates: { lat: 50.3958, lon: 12.9694 },
     elevationMeters: 1200,
     operator: "Skiareál Klínovec",
     feed: {
       url: "https://stream.mycrony.cz/webcam/premostena.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11420",
-    snowStationId: "0-203-0-11430",
+    sources: {
+      temperature: [chmi("0-203-0-11420"), dwd("10578")],
+      wind: [chmi("0-203-0-11420"), dwd("10578")],
+      snowDepth: [dwd("10578")],
+    },
   },
   {
     id: "bozi-dar-novako",
     name: "Boží Dar – Novako",
     region: "Krušné hory",
+    coordinates: { lat: 50.4134, lon: 12.9253 },
     elevationMeters: 1028,
     operator: "Skiareál Novako",
     feed: {
       url: "https://cdn.rete.cz/novakoSKI-bozak-areal.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11420",
-    snowStationId: "0-203-0-11302058001",
+    sources: {
+      temperature: [],
+      wind: [dwd("10578"), chmi("0-203-0-11420")],
+      snowDepth: [],
+    },
   },
   {
     id: "kliny",
     name: "Sport areál Klíny",
     region: "Krušné hory",
+    coordinates: { lat: 50.6304, lon: 13.5697 },
     elevationMeters: 750,
     operator: "Sport areál Klíny",
     feed: {
       url: "https://kliny.e.smartcams.cz/smartcam-kliny/2.smil/playlist.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11432",
-    snowStationId: "0-203-0-11401020001",
+    sources: {
+      temperature: [chmi("0-203-0-11432")],
+      wind: [chmi("0-203-0-11432"), dwd("10582")],
+      snowDepth: [chmi("0-203-0-11401020001")],
+    },
   },
   {
     id: "praded-vysilac",
     name: "Praděd – Vysílač",
     region: "Jeseníky",
+    coordinates: { lat: 50.0832, lon: 17.2309 },
     elevationMeters: 1491,
     operator: "WebCamLive.cz",
     feed: {
       url: "https://media.webcamlive.cz/webcamlive/streams/cam547.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11735",
-    snowStationId: "0-203-0-20201004002",
+    sources: {
+      temperature: [chmi("0-203-0-11735"), chmi("0-203-0-20201004002")],
+      wind: [chmi("0-203-0-11735")],
+      snowDepth: [chmi("0-203-0-20201004002")],
+    },
   },
   {
     id: "cervenehorske-sedlo-modra",
     name: "Červenohorské sedlo – Modrá",
     region: "Jeseníky",
+    coordinates: { lat: 50.125, lon: 17.1547 },
     elevationMeters: 1013,
     operator: "WebCamLive.cz",
     feed: {
       url: "https://media.webcamlive.cz/webcamlive/streams/cam815.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11735",
-    snowStationId: "0-203-0-20404066002",
+    sources: {
+      temperature: [chmi("0-203-0-20202006001"), chmi("0-203-0-41001017002")],
+      wind: [],
+      snowDepth: [chmi("0-203-0-20404066002"), chmi("0-203-0-20202006001")],
+    },
   },
   {
     id: "ramzova-horni-sjezdovka",
     name: "Ramzová – Horní sjezdovka",
     region: "Jeseníky",
+    coordinates: { lat: 50.1971, lon: 17.0648 },
     elevationMeters: 850,
     operator: "WebCamLive.cz",
     feed: {
       url: "https://media.webcamlive.cz/webcamlive/streams/cam131.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-20000-0-11730",
-    snowStationId: "0-203-0-41001017002",
+    sources: {
+      temperature: [chmi("0-203-0-41001017002")],
+      wind: [],
+      snowDepth: [chmi("0-203-0-41001017002"), chmi("0-203-0-41001061001")],
+    },
   },
   {
     id: "filipovice-horni-stanice",
     name: "Skipark Filipovice – Horní st.",
     region: "Jeseníky",
+    coordinates: { lat: 50.1547, lon: 17.1676 },
     elevationMeters: 840,
     operator: "WebCamLive.cz",
     feed: {
       url: "https://media.webcamlive.cz/webcamlive/streams/cam911.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11731",
-    snowStationId: "0-203-0-20404066002",
+    sources: {
+      temperature: [chmi("0-203-0-11733"), chmi("0-203-0-20202006001")],
+      wind: [],
+      snowDepth: [chmi("0-203-0-41001061001"), chmi("0-203-0-20404066002")],
+    },
   },
   {
     id: "karolinka-ptz",
     name: "Skiareál Karolinka – PTZ",
     region: "Beskydy",
+    coordinates: { lat: 49.3513, lon: 18.2401 },
     elevationMeters: 550,
     operator: "WebCamLive.cz",
     feed: {
       url: "https://media.webcamlive.cz/webcamlive/streams/cam48.m3u8",
       feedType: "live",
     },
-    weatherStationId: "0-203-0-11794",
-    snowStationId: "0-203-0-41101014001",
+    sources: {
+      temperature: [chmi("0-203-0-41101014001"), chmi("0-203-0-11794")],
+      wind: [chmi("0-203-0-11794"), chmi("0-203-0-41101042002")],
+      snowDepth: [chmi("0-203-0-41101014001"), chmi("0-203-0-11794")],
+    },
   },
 ];
