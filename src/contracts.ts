@@ -43,15 +43,30 @@ export interface VideoFeed {
   feedType: FeedType;
 }
 
+export interface Coordinates {
+  lat: number;
+  lon: number;
+}
+
+export type ObservationSource =
+  | { provider: "chmi-10m"; stationId: string }
+  | { provider: "dwd-poi"; stationId: string };
+
+export interface SpotObservationSources {
+  temperature: readonly ObservationSource[];
+  wind: readonly ObservationSource[];
+  snowDepth: readonly ObservationSource[];
+}
+
 export interface Spot {
   id: string;
   name: string;
   region: Region;
+  coordinates: Coordinates;
   elevationMeters: number;
   operator?: string;
   feed: VideoFeed;
-  weatherStationId: string;
-  snowStationId: string;
+  sources: SpotObservationSources;
 }
 
 /** Curated, region-ordered collection of Spots cycled by the viewer. */

@@ -86,11 +86,18 @@ test.describe("Live Conditions API and edge caching", () => {
   }) => {
     const seenStations = new Set<string>();
     const candidates = CATALOG.filter((spot) => {
-      const stationId = spot.weatherStationId.trim();
-      if (stationId === "" || seenStations.has(stationId)) {
+      const primary =
+        spot.sources.temperature[0] ??
+        spot.sources.wind[0] ??
+        spot.sources.snowDepth[0];
+      if (primary === undefined) {
         return false;
       }
-      seenStations.add(stationId);
+      const key = `${primary.provider}:${primary.stationId}`;
+      if (seenStations.has(key)) {
+        return false;
+      }
+      seenStations.add(key);
       return true;
     }).slice(0, MAX_CONDITION_SPOT_PROBES);
     expect(candidates.length).toBeGreaterThan(0);
