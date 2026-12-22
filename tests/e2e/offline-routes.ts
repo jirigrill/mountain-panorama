@@ -10,6 +10,10 @@ const HLS_SEGMENTS = new Map<string, Buffer>(
   ] as const),
 );
 const SILENT_MP3 = readFixture("./fixtures/audio/silent.mp3");
+const RECORDED_MP4 = readFixture("./fixtures/recorded/snezka.mp4");
+const RECORDED_FEED_SPOT_ID = "snezka-horni-stanice";
+const RECORDED_CLIP_URL =
+  "https://holidayinfo.test/hol3_data.php?type=camvideo&ext=mp4&camid=2187&dt=20261222110819";
 const CONDITIONS = new Map<string, string>([
   [
     "lysa-hora-rokytnice",
@@ -29,6 +33,11 @@ const CACHEABLE_CONDITIONS_HEADERS = {
   "access-control-allow-origin": "*",
   "cache-control":
     "public, max-age=600, stale-while-revalidate=60, stale-if-error=1800",
+};
+const CACHEABLE_FEED_HEADERS = {
+  "access-control-allow-origin": "*",
+  "cache-control":
+    "public, max-age=300, stale-while-revalidate=60, stale-if-error=600",
 };
 
 export interface OfflineRouteOptions {
@@ -56,59 +65,81 @@ export async function installOfflineRoutes(
       await route.fulfill({ status: 204, headers: CORS_HEADERS });
       return;
     }
-
     if (isLocalHost(url.hostname)) {
-      if (url.pathname === "/api/conditions") {
-        await fulfilConditions(
-          route,
-          url.searchParams.get("spot"),
-          options.conditionsDelayMs,
-        );
-        return;
-      }
-      if (
-        url.pathname.startsWith("/api/audio/") &&
-        url.pathname.endsWith(".mp3")
-      ) {
-        await route.fulfill({
-          status: 200,
-          headers: {
-            ...CORS_HEADERS,
-            "accept-ranges": "bytes",
-            "cache-control": "public, max-age=86400",
-            "content-disposition": "inline",
-            "content-type": "audio/mpeg",
-          },
-          body: SILENT_MP3,
-        });
-        return;
-      }
-      if (url.pathname === "/favicon.ico") {
-        await route.fulfill({ status: 204 });
-        return;
-      }
-      await route.continue();
+      await fulfilLocalRoute(route, url, options);
       return;
     }
+    await fulfilExternalRoute(route, url, options);
+  });
+}
 
-    if (url.pathname.endsWith(".m3u8")) {
-      await route.fulfill({
-        status: options.failStreams === true ? 404 : 200,
-        headers: {
-          ...CORS_HEADERS,
-          "content-type": "application/vnd.apple.mpegurl",
-        },
-        body: options.failStreams === true ? "" : HLS_PLAYLIST,
-      });
-      return;
-    }
-
-    const segment = HLS_SEGMENTS.get(basename(url.pathname));
+async function fulfilLocalRoute(
+  route: Route,
+  url: URL,
+  options: OfflineRouteOptions,
+): Promise<void> {
+  if (url.pathname === "/api/conditions") {
+    await fulfilConditions(
+      route,
+      url.searchParams.get("spot"),
+      options.conditionsDelayMs,
+    );
+    return;
+  }
+  if (url.pathname.startsWith("/api/feed/")) {
+    await fulfilFeed(
+      route,
+      decodeURIComponent(url.pathname.slice("/api/feed/".length)),
+      options,
+    );
+    return;
+  }
+  if (url.pathname.startsWith("/api/audio/") && url.pathname.endsWith(".mp3")) {
     await route.fulfill({
-      status: segment === undefined ? 404 : 200,
-      headers: { ...CORS_HEADERS, "content-type": "video/mp2t" },
-      body: segment ?? "",
+      status: 200,
+      headers: {
+        ...CORS_HEADERS,
+        "accept-ranges": "bytes",
+        "cache-control": "public, max-age=86400",
+        "content-disposition": "inline",
+        "content-type": "audio/mpeg",
+      },
+      body: SILENT_MP3,
     });
+    return;
+  }
+  if (url.pathname === "/favicon.ico") {
+    await route.fulfill({ status: 204 });
+    return;
+  }
+  await route.continue();
+}
+
+async function fulfilExternalRoute(
+  route: Route,
+  url: URL,
+  options: OfflineRouteOptions,
+): Promise<void> {
+  if (url.hostname === "holidayinfo.test" || url.pathname.endsWith(".mp4")) {
+    await fulfilRecordedMp4(route, options);
+    return;
+  }
+  if (url.pathname.endsWith(".m3u8")) {
+    await route.fulfill({
+      status: options.failStreams === true ? 404 : 200,
+      headers: {
+        ...CORS_HEADERS,
+        "content-type": "application/vnd.apple.mpegurl",
+      },
+      body: options.failStreams === true ? "" : HLS_PLAYLIST,
+    });
+    return;
+  }
+  const segment = HLS_SEGMENTS.get(basename(url.pathname));
+  await route.fulfill({
+    status: segment === undefined ? 404 : 200,
+    headers: { ...CORS_HEADERS, "content-type": "video/mp2t" },
+    body: segment ?? "",
   });
 }
 
@@ -140,6 +171,98 @@ export async function blockAudioAutoplayUntilGesture(page: Page): Promise<void> 
       }
       return originalPlay.call(this);
     };
+  });
+}
+
+async function fulfilFeed(
+  route: Route,
+  spotId: string,
+  options: OfflineRouteOptions,
+): Promise<void> {
+  if (options.failStreams === true) {
+    await route.fulfill({
+      status: 503,
+      headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({
+        error: "upstream_unavailable",
+        playable: false,
+      }),
+    });
+    return;
+  }
+  if (spotId !== RECORDED_FEED_SPOT_ID) {
+    await route.fulfill({
+      status: 404,
+      headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({ error: "unknown_spot", playable: false }),
+    });
+    return;
+  }
+  await route.fulfill({
+    status: 200,
+    headers: {
+      ...CACHEABLE_FEED_HEADERS,
+      "content-type": "application/json; charset=utf-8",
+    },
+    body: JSON.stringify({
+      playable: true,
+      feedType: "recorded",
+      url: RECORDED_CLIP_URL,
+      capturedAtMs: Date.now(),
+    }),
+  });
+}
+
+async function fulfilRecordedMp4(
+  route: Route,
+  options: OfflineRouteOptions,
+): Promise<void> {
+  if (options.failStreams === true) {
+    await route.fulfill({ status: 404, headers: CORS_HEADERS, body: "" });
+    return;
+  }
+  const total = RECORDED_MP4.length;
+  const baseHeaders = {
+    ...CORS_HEADERS,
+    "cache-control": "public, max-age=0",
+    "content-type": "video/mp4",
+    "accept-ranges": "bytes",
+  };
+  const rangeHeader = route.request().headers()["range"];
+  if (rangeHeader !== undefined) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader);
+    if (match !== null) {
+      const start = match[1] === "" ? 0 : Number(match[1]);
+      const end =
+        match[2] === "" ? total - 1 : Math.min(Number(match[2]), total - 1);
+      if (
+        Number.isInteger(start) &&
+        Number.isInteger(end) &&
+        start >= 0 &&
+        start <= end &&
+        start < total
+      ) {
+        const chunk = RECORDED_MP4.subarray(start, end + 1);
+        await route.fulfill({
+          status: 206,
+          headers: {
+            ...baseHeaders,
+            "content-range": `bytes ${String(start)}-${String(end)}/${String(total)}`,
+            "content-length": String(chunk.length),
+          },
+          body: chunk,
+        });
+        return;
+      }
+    }
+  }
+  await route.fulfill({
+    status: 200,
+    headers: {
+      ...baseHeaders,
+      "content-length": String(total),
+    },
+    body: RECORDED_MP4,
   });
 }
 

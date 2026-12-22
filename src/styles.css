@@ -131,6 +131,12 @@ body {
   animation: lower-third-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) 170ms both;
 }
 
+.live-badge.recorded {
+  border-color: rgba(148, 163, 184, 0.42);
+  background: rgba(100, 116, 139, 0.24);
+  color: #cbd5e1;
+}
+
 .live-badge-dot {
   width: 6px;
   height: 6px;

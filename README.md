@@ -16,8 +16,11 @@ pnpm exec vite preview  # Preview the production build
 pnpm exec vite build && pnpm exec wrangler dev  # Full Worker + remote R2 locally
 ```
 
-The v1 Catalog lives in `src/catalog.ts` and contains 14 verified `ACAO: *` Czech mountain
-HLS `Spot`s across Krkonoše, Krušné hory, Jeseníky, and Beskydy.
+The v1 Catalog lives in `src/catalog.ts` and contains 15 verified Czech mountain `Spot`s
+across Krkonoše, Krušné hory, Jeseníky, and Beskydy: 14 live `ACAO: *` HLS `Spot`s plus the
+recorded Holidayinfo panoramic clip `Sněžka – horní stanice`. Recorded clip URLs are resolved
+on demand through the Worker `GET /api/feed/:spotId` endpoint (2-hour freshness cutoff,
+short-TTL cached metadata, direct MP4 playback without proxying video bytes).
 
 ## Verification
 
@@ -79,11 +82,17 @@ check. Expect `Cf-Cache-Status: MISS` on the first request and `HIT` on the seco
 `BYPASS` on `no-store` responses and `UPDATING`/`STALE` during revalidation or brief
 upstream outages.
 
+`GET /api/feed/:spotId` resolves recorded `Spot` metadata from Holidayinfo, enforces the
+2-hour freshness cutoff, caches fresh metadata briefly, and returns the direct MP4 URL.
+Unknown/live-only Spots, stale clips, malformed upstream payloads, and upstream failures
+return clean non-playable/error responses with structured `api.response`/`holidayinfo.fetch`
+logs.
+
 ## Deployment
 
 Mountain Panorama deploys as a single zero-secret Cloudflare Workers with Static Assets
 project. The built Vite SPA in `dist/` is served from static assets, while
-`/api/conditions` and `/api/audio/<id>.mp3` are handled by the stateless Worker in
+`/api/conditions`, `/api/feed/:spotId`, and `/api/audio/<id>.mp3` are handled by the stateless Worker in
 `src/worker.ts`. Configuration lives in `wrangler.jsonc`; no environment variables or
 secrets are required, and v1 targets the default `*.workers.dev` URL.
 

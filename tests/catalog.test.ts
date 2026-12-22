@@ -5,6 +5,7 @@ import type { ObservationSource } from "../src/contracts.js";
 const EXPECTED_SPOTS = [
   ["Lysá hora (Rokytnice n. J.)", "Krkonoše", 1312],
   ["Dvoračky Panorama", "Krkonoše", 1140],
+  ["Sněžka – horní stanice", "Krkonoše", 1603],
   ["Černý Důl – Lanovka", "Krkonoše", 680],
   ["Paseky nad Jizerou – Lanovka", "Krkonoše", 740],
   ["Vysoké n. J. – Šachty", "Krkonoše", 660],
@@ -29,24 +30,31 @@ function expectValidSource(source: ObservationSource): void {
 }
 
 describe("Catalog", () => {
-  it("contains all 14 verified Czech HLS Spots in deterministic region-grouped order", () => {
-    expect(CATALOG).toHaveLength(14);
+  it("contains all 15 verified Czech Spots in deterministic region-grouped order", () => {
+    expect(CATALOG).toHaveLength(15);
     expect(
       CATALOG.map((spot) => [spot.name, spot.region, spot.elevationMeters]),
     ).toEqual(EXPECTED_SPOTS);
     expect(new Set(CATALOG.map((spot) => spot.id)).size).toBe(CATALOG.length);
   });
 
-  it("uses verified live HLS feeds, Czech coordinates, and typed per-metric ObservationSources", () => {
+  it("uses verified live HLS and Holidayinfo recorded feeds, Czech coordinates, and typed per-metric ObservationSources", () => {
     for (const spot of CATALOG) {
-      expect(spot.feed.feedType).toBe("live");
-      expect(spot.feed.url).toMatch(/^https:\/\/.+\.m3u8$/);
+      if (spot.feed.feedType === "live") {
+        expect(spot.feed.url).toMatch(/^https:\/\/.+\.m3u8$/);
+      } else {
+        expect(spot.feed.provider).toBe("holidayinfo");
+        expect(spot.feed.cameraId).toMatch(/^[0-9A-Za-z]+$/);
+        expect(spot.feed.cameraAlias).toMatch(/^[a-z0-9_]+$/);
+        expect(spot.feed.url).toBeUndefined();
+      }
       expect(spot.elevationMeters).toBeGreaterThan(0);
       expect(spot.coordinates.lat).toBeGreaterThanOrEqual(48.5);
       expect(spot.coordinates.lat).toBeLessThanOrEqual(51.1);
       expect(spot.coordinates.lon).toBeGreaterThanOrEqual(12.0);
       expect(spot.coordinates.lon).toBeLessThanOrEqual(18.9);
       expect(spot.operator === undefined || spot.operator.length > 0).toBe(true);
+      expect(JSON.stringify(spot.feed)).not.toMatch(/\.(?:jpe?g|png)(?:\?|$)/i);
 
       const allSources = [
         ...spot.sources.temperature,
@@ -58,5 +66,25 @@ describe("Catalog", () => {
         expectValidSource(source);
       }
     }
+  });
+
+  it("includes the ADR-0003-audited recorded Sněžka Spot with Holidayinfo camera metadata", () => {
+    const snezka = CATALOG.find((spot) => spot.id === "snezka-horni-stanice");
+    expect(snezka).toBeDefined();
+    expect(snezka?.feed).toEqual({
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2187",
+      cameraAlias: "ldsnezka",
+    });
+    expect(snezka?.coordinates).toEqual({ lat: 50.7353, lon: 15.7403 });
+    expect(snezka?.sources).toEqual({
+      temperature: [{ provider: "chmi-10m", stationId: "0-20000-0-11653" }],
+      wind: [
+        { provider: "chmi-10m", stationId: "0-20000-0-11653" },
+        { provider: "chmi-10m", stationId: "0-203-0-11633" },
+      ],
+      snowDepth: [{ provider: "chmi-10m", stationId: "0-203-0-11633" }],
+    });
   });
 });

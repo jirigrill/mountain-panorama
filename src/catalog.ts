@@ -11,14 +11,15 @@ const dwd = (stationId: string): ObservationSource => ({
 });
 
 /**
- * Curated v1 Catalog of 14 verified Czech mountain HLS Spots.
+ * Curated v1 Catalog of 15 verified Czech mountain Spots.
  *
  * Order is deterministic and region-grouped for the broadcast tour:
- * Krkonoše (5) → Krušné hory (4) → Jeseníky (4) → Beskydy (1).
+ * Krkonoše (6) → Krušné hory (4) → Jeseníky (4) → Beskydy (1).
  *
  * Each Spot defines:
  * - `coordinates` (`{ lat, lon }`) and `elevationMeters`: verified location used to audit proximity/elevation guardrails (ADR-0003).
- * - `feed`: live HLS `.m3u8` stream URL.
+ * - `feed`: live HLS `.m3u8` stream URL or recorded Holidayinfo camera metadata
+ *   resolved on demand to a fresh direct MP4 clip URL by `/api/feed/:spotId`.
  * - `sources`: per-metric (`temperature`, `wind`, `snowDepth`) ordered list of `ObservationSource` bindings
  *   tried sequentially (primary → backup) at runtime; an empty list `[]` deliberately omits that metric.
  *
@@ -66,6 +67,28 @@ export const CATALOG: Catalog = [
       temperature: [chmi("0-203-0-10501021001"), chmi("0-203-0-10102002001")],
       wind: [chmi("0-203-0-11640")],
       snowDepth: [chmi("0-203-0-10501021001"), chmi("0-203-0-10102002001")],
+    },
+  },
+  {
+    id: "snezka-horni-stanice",
+    name: "Sněžka – horní stanice",
+    region: "Krkonoše",
+    coordinates: { lat: 50.7353, lon: 15.7403 },
+    elevationMeters: 1603,
+    operator: "Lanová dráha Sněžka, a.s.",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2187",
+      cameraAlias: "ldsnezka",
+    },
+    // ADR-0003 audit (2026-12-22): Poštovna (0-20000-0-11653) at +0.1 km / -1 m
+    // covers temperature and wind; Luční bouda (0-203-0-11633) at 3 km / -190 m
+    // is the only qualifying fresh snow-depth source (borderline <= 200 m).
+    sources: {
+      temperature: [chmi("0-20000-0-11653")],
+      wind: [chmi("0-20000-0-11653"), chmi("0-203-0-11633")],
+      snowDepth: [chmi("0-203-0-11633")],
     },
   },
   {

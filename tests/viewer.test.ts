@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CATALOG } from "../src/catalog.js";
 import type {
   Catalog,
+  FetchFn,
+  Spot,
   VideoFeed,
   VideoSlot,
   VideoSlotFactory,
@@ -75,6 +77,38 @@ function createFakeSlotFactory() {
   };
 }
 
+const fetchStub: FetchFn = (input) => {
+  const url = input instanceof Request ? input.url : input.toString();
+  if (url.startsWith("/api/feed/")) {
+    const id = decodeURIComponent(url.slice("/api/feed/".length));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          playable: true,
+          feedType: "recorded",
+          url: `https://holidayinfo.test/${id}.mp4`,
+          capturedAtMs: Date.now(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+  }
+  return Promise.resolve(new Response("{}", { status: 503 }));
+};
+
+function expectedLoadedFeed(spot: Spot): VideoFeed {
+  if (spot.feed.feedType === "live") {
+    return spot.feed;
+  }
+  return {
+    feedType: "recorded",
+    provider: spot.feed.provider,
+    cameraId: spot.feed.cameraId,
+    cameraAlias: spot.feed.cameraAlias,
+    url: `https://holidayinfo.test/${spot.id}.mp4`,
+  };
+}
+
 function createViewer(
   onState?: (state: ViewerState) => void,
   catalog: Catalog = CATALOG,
@@ -83,7 +117,7 @@ function createViewer(
   const viewer = new ViewerController({
     catalog,
     slots: fake.factory,
-    fetch: () => Promise.resolve(new Response("{}", { status: 503 })),
+    fetch: fetchStub,
     ...(onState ? { onState } : {}),
   });
   return { fake, viewer };
@@ -251,7 +285,7 @@ describe("ViewerController", () => {
     expect(viewer.getState().spot).toBe(nextSpot);
   });
 
-  it("cycles through all 14 Spots in Catalog order and wraps back to the start", () => {
+  it("cycles through all 15 Spots in Catalog order and wraps back to the start", async () => {
     const { fake, viewer } = createViewer();
 
     viewer.start();
@@ -267,16 +301,17 @@ describe("ViewerController", () => {
 
       const preloadAdvance =
         step === 0 ? DWELL_MS - PRELOAD_LEAD_MS : DWELL_MS - PRELOAD_LEAD_MS - CROSSFADE_MS;
-      vi.advanceTimersByTime(preloadAdvance);
+      await vi.advanceTimersByTimeAsync(preloadAdvance);
+      await vi.advanceTimersByTimeAsync(0);
       const standby = fake.latest();
-      expect(standby.feed).toEqual(candidateSpot.feed);
+      expect(standby.feed).toEqual(expectedLoadedFeed(candidateSpot));
       handlersFor(standby).onLive();
-      vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+      await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);
 
       expect(viewer.getState().spot).toBe(candidateSpot);
       expect(fake.at(step).destroyed).toBe(false);
 
-      vi.advanceTimersByTime(CROSSFADE_MS);
+      await vi.advanceTimersByTimeAsync(CROSSFADE_MS);
       expect(fake.at(step).destroyed).toBe(true);
     }
 
@@ -284,9 +319,9 @@ describe("ViewerController", () => {
     viewer.stop();
   });
 
-  it("keeps the tour ordered and bounded for arbitrary transition counts", () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 1, max: 21 }), (transitions) => {
+  it("keeps the tour ordered and bounded for arbitrary transition counts", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 21 }), async (transitions) => {
         vi.setSystemTime(0);
         const { fake, viewer } = createViewer();
 
@@ -297,10 +332,11 @@ describe("ViewerController", () => {
             step === 0
               ? DWELL_MS - PRELOAD_LEAD_MS
               : DWELL_MS - PRELOAD_LEAD_MS - CROSSFADE_MS;
-          vi.advanceTimersByTime(preloadAdvance);
+          await vi.advanceTimersByTimeAsync(preloadAdvance);
+          await vi.advanceTimersByTimeAsync(0);
           handlersFor(fake.latest()).onLive();
-          vi.advanceTimersByTime(PRELOAD_LEAD_MS);
-          vi.advanceTimersByTime(CROSSFADE_MS);
+          await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);
+          await vi.advanceTimersByTimeAsync(CROSSFADE_MS);
         }
 
         expect(viewer.getState().spot).toBe(CATALOG[transitions % CATALOG.length]);

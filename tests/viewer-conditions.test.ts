@@ -101,6 +101,17 @@ function createConditionsFetch(
   const fetchFn: FetchFn = (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     calls.push({ url, signal: init?.signal });
+    if (url.startsWith("/api/feed/")) {
+      const id = decodeURIComponent(url.slice("/api/feed/".length));
+      return Promise.resolve(
+        conditionsResponse({
+          playable: true,
+          feedType: "recorded",
+          url: `https://holidayinfo.test/${id}.mp4`,
+          capturedAtMs: Date.now(),
+        }),
+      );
+    }
     return handler?.(url) ?? Promise.resolve(conditionsResponse({ fetchedAtMs: Date.now() }));
   };
   return { fetchFn, calls };

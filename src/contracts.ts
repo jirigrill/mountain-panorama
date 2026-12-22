@@ -33,15 +33,26 @@ export interface AudioBucket {
 
 export type Region = "Krkonoše" | "Krušné hory" | "Jeseníky" | "Beskydy";
 
-/** v1 carries an explicit feed-type attribute so future non-live feeds can be added cleanly. */
-export type FeedType = "live";
+export type FeedType = "live" | "recorded";
 
+/** Playable means either live streaming or a fresh recorded clip; never a static snapshot. */
 export type StreamHealth = "live" | "unavailable";
 
-export interface VideoFeed {
+export interface LiveVideoFeed {
+  feedType: "live";
   url: string;
-  feedType: FeedType;
 }
+
+/** Holidayinfo panoramic sweep camera metadata; `url` is filled with the resolved direct MP4 URL. */
+export interface RecordedVideoFeed {
+  feedType: "recorded";
+  provider: "holidayinfo";
+  cameraId: string;
+  cameraAlias: string;
+  url?: string;
+}
+
+export type VideoFeed = LiveVideoFeed | RecordedVideoFeed;
 
 export interface Coordinates {
   lat: number;

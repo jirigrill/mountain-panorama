@@ -5,7 +5,6 @@ import type {
   Logger,
   Overlay,
   Spot,
-  VideoFeed,
   VideoSlot,
   VideoSlotFactory,
   VideoSlotHandlers,
@@ -13,6 +12,7 @@ import type {
 } from "../contracts.js";
 import { formatLocalTime } from "../format.js";
 import { fetchSpotConditions } from "./conditions.js";
+import { fetchRecordedFeed } from "./feed.js";
 
 /** Fixed broadcast dwell per Spot. */
 export const DWELL_MS = 20_000;
@@ -34,6 +34,8 @@ export const OUTAGE_BACKOFF_STEPS_MS = [15_000, 30_000, 60_000] as const;
 export const HIDDEN_PAUSE_LIMIT_MS = 60_000;
 /** A Conditions request that has not settled by then is aborted and ignored. */
 export const CONDITIONS_TIMEOUT_MS = 10_000;
+/** A recorded-feed resolution that has not settled by then fails the Spot. */
+export const FEED_RESOLVE_TIMEOUT_MS = 8_000;
 /** Conditions are reused per Spot for one upstream cache window. */
 export const CONDITIONS_CACHE_TTL_MS = 10 * 60_000;
 /** Failed or empty Conditions are retried per Spot after this cooldown. */
@@ -85,6 +87,11 @@ interface SlotTimers {
   startupTimer: ReturnType<typeof setTimeout> | null;
   stallTimer: ReturnType<typeof setTimeout> | null;
   failed: boolean;
+}
+
+interface PendingFeedResolution {
+  controller: AbortController;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -146,6 +153,10 @@ export class ViewerController {
   private readonly conditionsCache = new Map<string, CachedConditions>();
   private readonly conditionsCooldownUntilMs = new Map<string, number>();
   private readonly pendingConditions = new Map<string, PendingConditions>();
+  private readonly pendingFeedResolutions = new Map<
+    VideoSlot,
+    PendingFeedResolution
+  >();
   private readonly health = new Map<string, SpotHealth>();
   private readonly slotTimers = new Map<VideoSlot, SlotTimers>();
   private active: ActiveSlot | null = null;
@@ -228,7 +239,7 @@ export class ViewerController {
 
     this.startDwell();
     this.prefetchConditions(spot);
-    this.loadSlot(slot, spot.feed, false);
+    this.loadSlot(slot, spot, false);
   }
 
   stop(): void {
@@ -423,7 +434,11 @@ export class ViewerController {
    * timeout; the initial visible slot is left to its own error/stall signals so
    * a browser that is still attaching HLS never loses the first Spot to a timer.
    */
-  private loadSlot(slot: VideoSlot, feed: VideoFeed, startupTimeout = true): void {
+  private loadSlot(
+    slot: VideoSlot,
+    spot: Spot,
+    startupTimeout = true,
+  ): void {
     const timers: SlotTimers = {
       startupTimer: null,
       stallTimer: null,
@@ -435,7 +450,70 @@ export class ViewerController {
       }, STARTUP_TIMEOUT_MS);
     }
     this.slotTimers.set(slot, timers);
-    slot.load(feed, this.createHandlers(slot));
+    const handlers = this.createHandlers(slot);
+    if (spot.feed.feedType === "live") {
+      slot.load(spot.feed, handlers);
+      return;
+    }
+    this.resolveRecordedSlot(slot, spot, handlers);
+  }
+
+  private resolveRecordedSlot(
+    slot: VideoSlot,
+    spot: Spot,
+    handlers: VideoSlotHandlers,
+  ): void {
+    if (spot.feed.feedType !== "recorded") {
+      return;
+    }
+    const recordedFeed = spot.feed;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      this.abortFeedResolution(slot);
+      this.handleSlotFailure(slot);
+    }, FEED_RESOLVE_TIMEOUT_MS);
+    this.pendingFeedResolutions.set(slot, { controller, timer });
+
+    void fetchRecordedFeed(
+      spot,
+      this.fetchFn,
+      controller.signal,
+      this.log,
+    ).then((resolved) => {
+      const pending = this.pendingFeedResolutions.get(slot);
+      if (pending?.controller !== controller) {
+        return;
+      }
+      clearTimeout(pending.timer);
+      this.pendingFeedResolutions.delete(slot);
+      if (resolved === null || controller.signal.aborted) {
+        this.handleSlotFailure(slot);
+        return;
+      }
+      if (this.isFailed(slot) || !this.slotTimers.has(slot)) {
+        return;
+      }
+      slot.load(
+        {
+          feedType: "recorded",
+          provider: recordedFeed.provider,
+          cameraId: recordedFeed.cameraId,
+          cameraAlias: recordedFeed.cameraAlias,
+          url: resolved.url,
+        },
+        handlers,
+      );
+    });
+  }
+
+  private abortFeedResolution(slot: VideoSlot): void {
+    const pending = this.pendingFeedResolutions.get(slot);
+    if (pending === undefined) {
+      return;
+    }
+    clearTimeout(pending.timer);
+    this.pendingFeedResolutions.delete(slot);
+    pending.controller.abort();
   }
 
   private handleLive(slot: VideoSlot): void {
@@ -538,6 +616,7 @@ export class ViewerController {
       return;
     }
     timers.failed = true;
+    this.abortFeedResolution(slot);
     this.clearSlotTimers(slot);
 
     if (this.hidden) {
@@ -620,7 +699,7 @@ export class ViewerController {
     const slot = this.slots.create();
     this.standby = { slot, spot, index, ready: false };
     this.log?.info("spot.preload", { spot: spot.id, name: spot.name });
-    this.loadSlot(slot, spot.feed);
+    this.loadSlot(slot, spot);
     this.prefetchConditions(spot);
     return true;
   }
@@ -800,7 +879,7 @@ export class ViewerController {
     const slot = this.slots.create();
     this.standby = { slot, spot, index, ready: false };
     this.log?.info("spot.preload", { spot: spot.id, name: spot.name });
-    this.loadSlot(slot, spot.feed);
+    this.loadSlot(slot, spot);
     this.prefetchConditions(spot);
   }
 
@@ -838,6 +917,7 @@ export class ViewerController {
   }
 
   private destroySlot(slot: VideoSlot): void {
+    this.abortFeedResolution(slot);
     this.clearSlotTimers(slot);
     this.slotTimers.delete(slot);
     slot.destroy();

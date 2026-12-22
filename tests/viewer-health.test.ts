@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CATALOG } from "../src/catalog.js";
 import type {
   Catalog,
+  FetchFn,
   Spot,
   VideoFeed,
   VideoSlot,
@@ -78,6 +79,38 @@ function createFakeSlotFactory() {
   };
 }
 
+const fetchStub: FetchFn = (input) => {
+  const url = input instanceof Request ? input.url : input.toString();
+  if (url.startsWith("/api/feed/")) {
+    const id = decodeURIComponent(url.slice("/api/feed/".length));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          playable: true,
+          feedType: "recorded",
+          url: `https://holidayinfo.test/${id}.mp4`,
+          capturedAtMs: Date.now(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+  }
+  return Promise.resolve(new Response("{}", { status: 503 }));
+};
+
+function expectedLoadedFeed(spot: Spot): VideoFeed {
+  if (spot.feed.feedType === "live") {
+    return spot.feed;
+  }
+  return {
+    feedType: "recorded",
+    provider: spot.feed.provider,
+    cameraId: spot.feed.cameraId,
+    cameraAlias: spot.feed.cameraAlias,
+    url: `https://holidayinfo.test/${spot.id}.mp4`,
+  };
+}
+
 function createViewer(
   catalog: Catalog = CATALOG,
   onState?: (state: ViewerState) => void,
@@ -86,7 +119,7 @@ function createViewer(
   const viewer = new ViewerController({
     catalog,
     slots: fake.factory,
-    fetch: () => Promise.resolve(new Response("{}", { status: 503 })),
+    fetch: fetchStub,
     ...(onState ? { onState } : {}),
   });
   return { fake, viewer };
@@ -141,7 +174,7 @@ describe("ViewerController StreamHealth timeouts", () => {
     expect(viewer.getState().streamHealth).toBe("live");
   });
 
-  it("tears down an errored standby feed and invisibly tries the next eligible candidate", () => {
+  it("tears down an errored standby feed and invisibly tries the next eligible candidate", async () => {
     const { fake, viewer } = createViewer();
 
     viewer.start();
@@ -149,12 +182,13 @@ describe("ViewerController StreamHealth timeouts", () => {
     vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS);
 
     handlersFor(fake.at(1)).onError(new Error("camera offline"));
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(fake.at(1).destroyed).toBe(true);
     expect(viewer.getState().spot).toBe(spotAt(CATALOG, 0));
     expect(viewer.getState().streamHealth).toBe("live");
     expect(fake.created).toHaveLength(3);
-    expect(fake.at(2).feed).toEqual(spotAt(CATALOG, 2).feed);
+    expect(fake.at(2).feed).toEqual(expectedLoadedFeed(spotAt(CATALOG, 2)));
   });
 
   it("switches early when the active feed stalls for 5 s without recovering", () => {
@@ -213,7 +247,7 @@ describe("ViewerController StreamHealth timeouts", () => {
     expect(fake.at(1).active).toBe(true);
   });
 
-  it("fails and replaces a standby Spot that confirms live then stalls without recovering", () => {
+  it("fails and replaces a standby Spot that confirms live then stalls without recovering", async () => {
     const catalog: Catalog = [spotAt(CATALOG, 0), spotAt(CATALOG, 1), spotAt(CATALOG, 2)];
     const { fake, viewer } = createViewer(catalog);
 
@@ -223,15 +257,16 @@ describe("ViewerController StreamHealth timeouts", () => {
     handlersFor(fake.at(1)).onLive();
     handlersFor(fake.at(1)).onStall();
 
-    vi.advanceTimersByTime(STALL_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(STALL_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(fake.at(1).destroyed).toBe(true);
-    expect(fake.latest().feed).toEqual(spotAt(catalog, 2).feed);
+    expect(fake.latest().feed).toEqual(expectedLoadedFeed(spotAt(catalog, 2)));
     expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
     expect(viewer.getState().streamHealth).toBe("live");
 
     handlersFor(fake.latest()).onLive();
-    vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+    await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);
 
     expect(viewer.getState().spot).toBe(spotAt(catalog, 2));
     expect(viewer.getState().streamHealth).toBe("live");
@@ -291,7 +326,7 @@ describe("ViewerController StreamHealth timeouts", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("keeps StreamHealth and outage snapshots valid for arbitrary event sequences", () => {
+  it("keeps StreamHealth and outage snapshots valid for arbitrary event sequences", async () => {
     const events = fc.array(
       fc.constantFrom(
         "live",
@@ -305,8 +340,8 @@ describe("ViewerController StreamHealth timeouts", () => {
       { maxLength: 30 },
     );
 
-    fc.assert(
-      fc.property(events, (sequence) => {
+    await fc.assert(
+      fc.asyncProperty(events, async (sequence) => {
         vi.setSystemTime(0);
         const { fake, viewer } = createViewer();
         viewer.start();
@@ -322,12 +357,13 @@ describe("ViewerController StreamHealth timeouts", () => {
           } else if (event === "recovered") {
             handlers.onRecovered();
           } else if (event === "advance") {
-            vi.advanceTimersByTime(5_000);
+            await vi.advanceTimersByTimeAsync(5_000);
           } else if (event === "online") {
             viewer.handleOnline();
           } else {
             viewer.handleOffline();
           }
+          await vi.advanceTimersByTimeAsync(0);
 
           const state = viewer.getState();
           expect(["live", "unavailable"]).toContain(state.streamHealth);

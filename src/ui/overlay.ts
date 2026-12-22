@@ -14,8 +14,8 @@ interface OverlayMetric {
 /**
  * Full Variant A Czech lower-third: frosted dark-glass plate with an
  * alpine-blue accent stripe, uppercase region/elevation kicker, Spot name and
- * optional operator, available Conditions metrics, local time, LIVE badge, and
- * a 2 px dwell-progress hairline along the bottom edge.
+ * optional operator, available Conditions metrics, local time, LIVE or muted
+ * RECORDED feed badge, and a 2 px dwell-progress hairline along the bottom edge.
  */
 export function renderOverlay(root: HTMLElement, overlay: Overlay | null): void {
   root.replaceChildren();
@@ -49,6 +49,8 @@ export function updateOverlay(root: HTMLElement, overlay: Overlay): void {
   if (right === null) {
     return;
   }
+
+  syncFeedBadge(right, overlay.feedType);
 
   const metrics = collectMetrics(overlay);
   const existing = right.querySelector<HTMLElement>(".lower-third-metrics");
@@ -168,9 +170,22 @@ function createRightSection(overlay: Overlay): HTMLElement {
     meta.append(time);
   }
 
-  meta.append(createLiveBadge(overlay.feedType));
+  meta.append(createFeedBadge(overlay.feedType));
   right.append(meta);
   return right;
+}
+
+function syncFeedBadge(right: HTMLElement, feedType: Overlay["feedType"]): void {
+  const meta = right.querySelector<HTMLElement>(".lower-third-meta");
+  if (meta === null) {
+    return;
+  }
+  const existing = meta.querySelector<HTMLElement>(".live-badge");
+  if (existing?.getAttribute("data-feed-type") === feedType) {
+    return;
+  }
+  existing?.remove();
+  meta.append(createFeedBadge(feedType));
 }
 
 /** Maps only genuinely available Conditions, never placeholder metrics. */
@@ -237,17 +252,23 @@ function createDwellProgress(): HTMLElement {
   return track;
 }
 
-function createLiveBadge(feedType: Overlay["feedType"]): HTMLElement {
+function createFeedBadge(feedType: Overlay["feedType"]): HTMLElement {
+  const isRecorded = feedType === "recorded";
   const badge = document.createElement("span");
-  badge.className = "live-badge";
+  badge.className = isRecorded ? "live-badge recorded" : "live-badge";
+  badge.setAttribute("data-feed-type", feedType);
 
-  const dot = document.createElement("span");
-  dot.className = "live-badge-dot";
-  dot.setAttribute("aria-hidden", "true");
+  if (!isRecorded) {
+    const dot = document.createElement("span");
+    dot.className = "live-badge-dot";
+    dot.setAttribute("aria-hidden", "true");
+    badge.append(dot);
+  }
 
   const label = document.createElement("span");
-  label.textContent = feedType.toUpperCase();
+  label.className = "live-badge-label";
+  label.textContent = isRecorded ? "RECORDED" : "LIVE";
 
-  badge.append(dot, label);
+  badge.append(label);
   return badge;
 }

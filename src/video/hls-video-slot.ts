@@ -8,7 +8,7 @@ import type {
 
 const HLS_MIME_TYPE = "application/vnd.apple.mpegurl";
 
-/** Chromeless HLS `<video>` slot. Audio is always muted so the Soundtrack stays dominant. */
+/** Chromeless `<video>` slot for live HLS streams and direct recorded MP4 clips. */
 class HlsVideoSlot implements VideoSlot {
   private hls: Hls | null = null;
   private handlers: VideoSlotHandlers | null = null;
@@ -56,7 +56,14 @@ class HlsVideoSlot implements VideoSlot {
     this.stalled = false;
     this.destroyPlayer();
     this.video.muted = true;
+    this.video.playsInline = true;
 
+    if (feed.feedType === "recorded") {
+      this.loadRecorded(feed.url, handlers);
+      return;
+    }
+
+    this.video.loop = false;
     if (this.video.canPlayType(HLS_MIME_TYPE) !== "") {
       this.video.src = feed.url;
       this.tryPlay();
@@ -82,6 +89,19 @@ class HlsVideoSlot implements VideoSlot {
     hls.attachMedia(this.video);
   }
 
+  private loadRecorded(
+    url: string | undefined,
+    handlers: VideoSlotHandlers,
+  ): void {
+    if (url === undefined || url.trim() === "") {
+      handlers.onError(new Error("Recorded feed is missing a resolved MP4 URL"));
+      return;
+    }
+    this.video.loop = true;
+    this.video.src = url;
+    this.tryPlay();
+  }
+
   destroy(): void {
     this.destroyPlayer();
     this.handlers = null;
@@ -104,6 +124,7 @@ class HlsVideoSlot implements VideoSlot {
       this.hls = null;
     }
     this.video.pause();
+    this.video.loop = false;
     this.video.removeAttribute("src");
     this.video.load();
   }
