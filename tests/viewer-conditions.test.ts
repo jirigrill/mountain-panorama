@@ -101,6 +101,17 @@ function createConditionsFetch(
   const fetchFn: FetchFn = (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     calls.push({ url, signal: init?.signal });
+    if (url.startsWith("/api/feed/")) {
+      const id = decodeURIComponent(url.slice("/api/feed/".length));
+      return Promise.resolve(
+        conditionsResponse({
+          playable: true,
+          feedType: "recorded",
+          url: `https://holidayinfo.test/${id}.mp4`,
+          capturedAtMs: Date.now(),
+        }),
+      );
+    }
     return handler?.(url) ?? Promise.resolve(conditionsResponse({ fetchedAtMs: Date.now() }));
   };
   return { fetchFn, calls };
@@ -131,11 +142,15 @@ function recordOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
+const LIVE_CATALOG: Catalog = CATALOG.filter(
+  (spot) => spot.feed.feedType === "live",
+);
+
 function createViewer(
   fetchFn: FetchFn,
   onState?: (state: ViewerState) => void,
   log?: Logger,
-  catalog: Catalog = CATALOG,
+  catalog: Catalog = LIVE_CATALOG,
 ) {
   const fake = createFakeSlotFactory();
   const viewer = new ViewerController({
@@ -176,7 +191,7 @@ function handlersFor(record: FakeSlot): VideoSlotHandlers {
 }
 
 function spotAt(index: number): Spot {
-  const spot = CATALOG[index];
+  const spot = LIVE_CATALOG[index];
   if (!spot) {
     throw new Error(`Expected Catalog Spot at index ${String(index)}`);
   }
@@ -430,7 +445,7 @@ describe("ViewerController Conditions pre-fetch", () => {
     const { fetchFn } = createConditionsFetch(() => pending.promise);
     const states: ViewerState[] = [];
     const observed = new ViewerController({
-      catalog: CATALOG,
+      catalog: LIVE_CATALOG,
       slots: createFakeSlotFactory().factory,
       fetch: fetchFn,
       onState: (state) => states.push(state),
@@ -579,7 +594,7 @@ describe("ViewerController Conditions pre-fetch", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(spot0Requests).toBe(1);
 
-    for (let step = 1; step <= CATALOG.length; step += 1) {
+    for (let step = 1; step <= LIVE_CATALOG.length; step += 1) {
       await vi.advanceTimersByTimeAsync(DWELL_MS - PRELOAD_LEAD_MS);
       handlersFor(fake.latest()).onLive();
       await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);

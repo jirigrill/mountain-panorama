@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CATALOG } from "../src/catalog.js";
 import type {
   Catalog,
+  FetchFn,
+  Spot,
   VideoFeed,
   VideoSlot,
   VideoSlotFactory,
@@ -75,15 +77,51 @@ function createFakeSlotFactory() {
   };
 }
 
+const fetchStub: FetchFn = (input) => {
+  const url = input instanceof Request ? input.url : input.toString();
+  if (url.startsWith("/api/feed/")) {
+    const id = decodeURIComponent(url.slice("/api/feed/".length));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          playable: true,
+          feedType: "recorded",
+          url: `https://holidayinfo.test/${id}.mp4`,
+          capturedAtMs: Date.now(),
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+  }
+  return Promise.resolve(new Response("{}", { status: 503 }));
+};
+
+function expectedLoadedFeed(spot: Spot): VideoFeed {
+  if (spot.feed.feedType === "live") {
+    return spot.feed;
+  }
+  return {
+    feedType: "recorded",
+    provider: spot.feed.provider,
+    cameraId: spot.feed.cameraId,
+    cameraAlias: spot.feed.cameraAlias,
+    url: `https://holidayinfo.test/${spot.id}.mp4`,
+  };
+}
+
+const LIVE_CATALOG: Catalog = CATALOG.filter(
+  (spot) => spot.feed.feedType === "live",
+);
+
 function createViewer(
   onState?: (state: ViewerState) => void,
-  catalog: Catalog = CATALOG,
+  catalog: Catalog = LIVE_CATALOG,
 ) {
   const fake = createFakeSlotFactory();
   const viewer = new ViewerController({
     catalog,
     slots: fake.factory,
-    fetch: () => Promise.resolve(new Response("{}", { status: 503 })),
+    fetch: fetchStub,
     ...(onState ? { onState } : {}),
   });
   return { fake, viewer };
@@ -96,10 +134,18 @@ function handlersFor(record: FakeSlot): VideoSlotHandlers {
   return record.handlers;
 }
 
-function firstSpot() {
+function firstSpot(): Spot {
   const spot = CATALOG[0];
   if (!spot) {
     throw new Error("Expected Catalog to contain Spots");
+  }
+  return spot;
+}
+
+function firstLiveSpot(): Spot {
+  const spot = LIVE_CATALOG[0];
+  if (!spot) {
+    throw new Error("Expected Catalog to contain live Spots");
   }
   return spot;
 }
@@ -113,9 +159,12 @@ describe("ViewerController", () => {
     vi.useRealTimers();
   });
 
-  it("emits the minimal overlay for the first Catalog Spot and starts its feed", () => {
+  it("emits the minimal overlay for the first Catalog Spot and resolves its recorded feed", async () => {
     const states: ViewerState[] = [];
-    const { fake, viewer } = createViewer((state) => states.push(state));
+    const { fake, viewer } = createViewer(
+      (state) => states.push(state),
+      CATALOG,
+    );
 
     const initial = viewer.start();
     const spot = firstSpot();
@@ -124,7 +173,7 @@ describe("ViewerController", () => {
     expect(initial.overlay).toMatchObject({
       name: spot.name,
       region: spot.region,
-      feedType: "live",
+      feedType: spot.feed.feedType,
       elevationMeters: spot.elevationMeters,
       operator: spot.operator,
     });
@@ -134,8 +183,11 @@ describe("ViewerController", () => {
     expect(initial.dwellProgress).toBe(0);
     expect(states).toEqual([initial]);
     expect(fake.created).toHaveLength(1);
-    expect(fake.at(0).feed).toEqual(spot.feed);
+    expect(fake.at(0).feed).toBeNull();
     expect(fake.at(0).active).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.at(0).feed).toEqual(expectedLoadedFeed(spot));
   });
 
   it("reflects stream health changes from the active video slot", () => {
@@ -161,7 +213,9 @@ describe("ViewerController", () => {
   it("refreshes the Prague clock while retaining a healthy active Spot with no standby", () => {
     vi.setSystemTime(new Date("2026-12-10T12:00:30Z"));
     const states: ViewerState[] = [];
-    const { fake, viewer } = createViewer((state) => states.push(state), [firstSpot()]);
+    const { fake, viewer } = createViewer((state) => states.push(state), [
+      firstLiveSpot(),
+    ]);
 
     viewer.start();
     handlersFor(fake.at(0)).onLive();
@@ -173,7 +227,7 @@ describe("ViewerController", () => {
     expect(viewer.getState().overlay).toBe(initialOverlay);
 
     vi.advanceTimersByTime(1_000);
-    expect(viewer.getState().spot).toBe(firstSpot());
+    expect(viewer.getState().spot).toBe(firstLiveSpot());
     expect(viewer.getState().overlay).not.toBe(initialOverlay);
     expect(viewer.getState().overlay?.localTime).toBe("13:01");
     expect(states[states.length - 1]?.overlay?.localTime).toBe("13:01");
@@ -188,26 +242,26 @@ describe("ViewerController", () => {
     vi.advanceTimersByTime(DWELL_MS - PRELOAD_LEAD_MS - 1);
 
     expect(fake.created).toHaveLength(1);
-    expect(viewer.getState().spot).toBe(firstSpot());
+    expect(viewer.getState().spot).toBe(firstLiveSpot());
 
     vi.advanceTimersByTime(1);
 
-    const nextSpot = CATALOG[1];
+    const nextSpot = LIVE_CATALOG[1];
     if (!nextSpot) {
-      throw new Error("Expected a second Catalog Spot");
+      throw new Error("Expected a second live Catalog Spot");
     }
 
     expect(fake.created).toHaveLength(2);
     expect(fake.at(1).feed).toEqual(nextSpot.feed);
     expect(fake.at(1).active).toBe(false);
-    expect(viewer.getState().spot).toBe(firstSpot());
+    expect(viewer.getState().spot).toBe(firstLiveSpot());
   });
 
   it("waits for standby onLive and then crossfades before tearing down the outgoing slot", () => {
     const { fake, viewer } = createViewer();
-    const nextSpot = CATALOG[1];
+    const nextSpot = LIVE_CATALOG[1];
     if (!nextSpot) {
-      throw new Error("Expected a second Catalog Spot");
+      throw new Error("Expected a second live Catalog Spot");
     }
 
     viewer.start();
@@ -215,7 +269,7 @@ describe("ViewerController", () => {
     handlersFor(fake.at(1)).onLive();
 
     vi.advanceTimersByTime(PRELOAD_LEAD_MS - 1);
-    expect(viewer.getState().spot).toBe(firstSpot());
+    expect(viewer.getState().spot).toBe(firstLiveSpot());
     expect(fake.at(0).destroyed).toBe(false);
 
     vi.advanceTimersByTime(1);
@@ -234,16 +288,16 @@ describe("ViewerController", () => {
 
   it("does not switch at dwell expiry until the standby slot confirms live", () => {
     const { fake, viewer } = createViewer();
-    const nextSpot = CATALOG[1];
+    const nextSpot = LIVE_CATALOG[1];
     if (!nextSpot) {
-      throw new Error("Expected a second Catalog Spot");
+      throw new Error("Expected a second live Catalog Spot");
     }
 
     viewer.start();
     vi.advanceTimersByTime(DWELL_MS);
 
     expect(fake.created).toHaveLength(2);
-    expect(viewer.getState().spot).toBe(firstSpot());
+    expect(viewer.getState().spot).toBe(firstLiveSpot());
     expect(viewer.getState().dwellProgress).toBe(1);
 
     handlersFor(fake.at(1)).onLive();
@@ -251,8 +305,8 @@ describe("ViewerController", () => {
     expect(viewer.getState().spot).toBe(nextSpot);
   });
 
-  it("cycles through all 14 Spots in Catalog order and wraps back to the start", () => {
-    const { fake, viewer } = createViewer();
+  it("cycles through all 36 Spots in Catalog order and wraps back to the start", async () => {
+    const { fake, viewer } = createViewer(undefined, CATALOG);
 
     viewer.start();
 
@@ -267,16 +321,17 @@ describe("ViewerController", () => {
 
       const preloadAdvance =
         step === 0 ? DWELL_MS - PRELOAD_LEAD_MS : DWELL_MS - PRELOAD_LEAD_MS - CROSSFADE_MS;
-      vi.advanceTimersByTime(preloadAdvance);
+      await vi.advanceTimersByTimeAsync(preloadAdvance);
+      await vi.advanceTimersByTimeAsync(0);
       const standby = fake.latest();
-      expect(standby.feed).toEqual(candidateSpot.feed);
+      expect(standby.feed).toEqual(expectedLoadedFeed(candidateSpot));
       handlersFor(standby).onLive();
-      vi.advanceTimersByTime(PRELOAD_LEAD_MS);
+      await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);
 
       expect(viewer.getState().spot).toBe(candidateSpot);
       expect(fake.at(step).destroyed).toBe(false);
 
-      vi.advanceTimersByTime(CROSSFADE_MS);
+      await vi.advanceTimersByTimeAsync(CROSSFADE_MS);
       expect(fake.at(step).destroyed).toBe(true);
     }
 
@@ -284,23 +339,25 @@ describe("ViewerController", () => {
     viewer.stop();
   });
 
-  it("keeps the tour ordered and bounded for arbitrary transition counts", () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 1, max: 21 }), (transitions) => {
+  it("keeps the tour ordered and bounded for arbitrary transition counts", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 21 }), async (transitions) => {
         vi.setSystemTime(0);
-        const { fake, viewer } = createViewer();
+        const { fake, viewer } = createViewer(undefined, CATALOG);
 
         viewer.start();
+        await vi.advanceTimersByTimeAsync(0);
 
         for (let step = 0; step < transitions; step += 1) {
           const preloadAdvance =
             step === 0
               ? DWELL_MS - PRELOAD_LEAD_MS
               : DWELL_MS - PRELOAD_LEAD_MS - CROSSFADE_MS;
-          vi.advanceTimersByTime(preloadAdvance);
+          await vi.advanceTimersByTimeAsync(preloadAdvance);
+          await vi.advanceTimersByTimeAsync(0);
           handlersFor(fake.latest()).onLive();
-          vi.advanceTimersByTime(PRELOAD_LEAD_MS);
-          vi.advanceTimersByTime(CROSSFADE_MS);
+          await vi.advanceTimersByTimeAsync(PRELOAD_LEAD_MS);
+          await vi.advanceTimersByTimeAsync(CROSSFADE_MS);
         }
 
         expect(viewer.getState().spot).toBe(CATALOG[transitions % CATALOG.length]);

@@ -11,9 +11,9 @@ import {
 import { createOverlay } from "../src/viewer/viewer.js";
 
 function firstSpot(): Spot {
-  const spot = CATALOG[0];
+  const spot = CATALOG.find((candidate) => candidate.feed.feedType === "live");
   if (!spot) {
-    throw new Error("Expected Catalog to contain Spots");
+    throw new Error("Expected Catalog to contain live Spots");
   }
   return spot;
 }

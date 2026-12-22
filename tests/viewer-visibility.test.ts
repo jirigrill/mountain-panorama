@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CATALOG } from "../src/catalog.js";
+import { CATALOG as FULL_CATALOG } from "../src/catalog.js";
 import type {
   Catalog,
   Spot,
@@ -20,6 +20,10 @@ import {
   STARTUP_TIMEOUT_MS,
   ViewerController,
 } from "../src/viewer/viewer.js";
+
+const CATALOG: Catalog = FULL_CATALOG.filter(
+  (spot) => spot.feed.feedType === "live",
+);
 
 interface FakeSlot {
   feed: VideoFeed | null;
