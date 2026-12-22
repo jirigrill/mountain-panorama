@@ -1,24 +1,86 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../src/catalog.js";
-import type { ObservationSource } from "../src/contracts.js";
+import type { ObservationSource, Region } from "../src/contracts.js";
+
+const ALL_REGIONS: readonly Region[] = [
+  "Ašsko",
+  "Krušné hory",
+  "Šumava",
+  "Česká Sibiř",
+  "Ještědský hřbet",
+  "Jizerské hory",
+  "Krkonoše",
+  "Orlické hory",
+  "Králický Sněžník",
+  "Jeseníky",
+  "Beskydy",
+  "Javorníky",
+];
 
 const EXPECTED_SPOTS = [
-  ["Lysá hora (Rokytnice n. J.)", "Krkonoše", 1312],
-  ["Dvoračky Panorama", "Krkonoše", 1140],
-  ["Sněžka – horní stanice", "Krkonoše", 1603],
-  ["Černý Důl – Lanovka", "Krkonoše", 680],
-  ["Paseky nad Jizerou – Lanovka", "Krkonoše", 740],
-  ["Vysoké n. J. – Šachty", "Krkonoše", 660],
+  ["Aš – vrch Háj", "Ašsko", 750],
+  ["Boží Dar – Novako", "Krušné hory", 1028],
+  ["Plešivec", "Krušné hory", 1020],
   ["Klínovec – PTZ Jáchymovská", "Krušné hory", 1244],
   ["Klínovec – Přemostěná", "Krušné hory", 1200],
-  ["Boží Dar – Novako", "Krušné hory", 1028],
   ["Sport areál Klíny", "Krušné hory", 750],
+  ["Zadov – Kobyla", "Šumava", 1099],
+  ["Lipno – Yetti", "Šumava", 760],
+  ["Lipno – Jezerní", "Šumava", 740],
+  ["Monínec – Bobovka", "Česká Sibiř", 600],
+  ["Monínec – Lanovka", "Česká Sibiř", 515],
+  ["Ještěd – Skalka", "Ještědský hřbet", 892],
+  ["Tanvaldský Špičák I – spodní stanice", "Jizerské hory", 550],
+  ["Tanvaldský Špičák II – spodní stanice", "Jizerské hory", 605],
+  ["Paseky nad Jizerou – Lanovka", "Krkonoše", 740],
+  ["Vysoké n. J. – Šachty", "Krkonoše", 660],
+  ["Harrachov", "Krkonoše", 715],
+  ["Lysá hora (Rokytnice n. J.)", "Krkonoše", 1312],
+  ["Dvoračky Panorama", "Krkonoše", 1140],
+  ["Benecko", "Krkonoše", 865],
+  ["Špindlerův Mlýn – Medvědín", "Krkonoše", 1235],
+  ["Špindlerův Mlýn – Svatý Petr", "Krkonoše", 720],
+  ["Černý Důl – Lanovka", "Krkonoše", 680],
+  ["Pec pod Sněžkou – Zahrádky", "Krkonoše", 900],
+  ["Pec pod Sněžkou I.", "Krkonoše", 1200],
+  ["Pec pod Sněžkou II.", "Krkonoše", 800],
+  ["Sněžka – horní stanice", "Krkonoše", 1603],
+  ["Černá hora", "Krkonoše", 1260],
+  ["Hofmanky", "Krkonoše", 1050],
+  ["Malá Úpa – U Kostela", "Krkonoše", 1160],
+  ["Mladé Buky", "Krkonoše", 600],
   ["Praděd – Vysílač", "Jeseníky", 1491],
   ["Červenohorské sedlo – Modrá", "Jeseníky", 1013],
   ["Ramzová – Horní sjezdovka", "Jeseníky", 850],
   ["Skipark Filipovice – Horní st.", "Jeseníky", 840],
   ["Skiareál Karolinka – PTZ", "Beskydy", 550],
 ] as const;
+
+const NEW_RECORDED_SPOTS = [
+  ["as-vrch-haj", "Ašsko", "2171", "mestoas", 750],
+  ["plesivec", "Krušné hory", "2129", "plesivec", 1020],
+  ["zadov-kobyla", "Šumava", "2106", "zadov", 1099],
+  ["lipno-yetti", "Šumava", "2115", "kramolin", 760],
+  ["lipno-jezerni", "Šumava", "2176", "kramolin", 740],
+  ["moninec-bobovka", "Česká Sibiř", "2074", "moninec", 600],
+  ["moninec-lanovka", "Česká Sibiř", "2185", "moninec", 515],
+  ["jested-skalka", "Ještědský hřbet", "2101", "jested", 892],
+  ["tanvaldsky-spicak-i", "Jizerské hory", "2184", "tspicak", 550],
+  ["tanvaldsky-spicak-ii", "Jizerské hory", "2102", "tspicak", 605],
+  ["harrachov", "Krkonoše", "2138", "harr", 715],
+  ["benecko", "Krkonoše", "2175", "benecko", 865],
+  ["spindleruv-mlyn-medvedin", "Krkonoše", "2113", "medvedin", 1235],
+  ["spindleruv-mlyn-svaty-petr", "Krkonoše", "2104", "svpetr", 720],
+  ["pec-pod-snezkou-zahradky", "Krkonoše", "2105", "pec", 900],
+  ["pec-pod-snezkou-i", "Krkonoše", "2150", "pec", 1200],
+  ["pec-pod-snezkou-ii", "Krkonoše", "2168", "pec", 800],
+  ["cerna-hora", "Krkonoše", "2116", "chora", 1260],
+  ["hofmanky", "Krkonoše", "2137", "chora", 1050],
+  ["mala-upa-u-kostela", "Krkonoše", "2012", "mupa", 1160],
+  ["mlade-buky", "Krkonoše", "2084", "mbuky", 600],
+] as const;
+
+const CITY_CAMERA_IDS = new Set(["2127", "2177", "2172", "2182"]);
 
 function expectValidSource(source: ObservationSource): void {
   if (source.provider === "chmi-10m") {
@@ -30,12 +92,52 @@ function expectValidSource(source: ObservationSource): void {
 }
 
 describe("Catalog", () => {
-  it("contains all 15 verified Czech Spots in deterministic region-grouped order", () => {
-    expect(CATALOG).toHaveLength(15);
+  it("contains all 36 verified Czech Spots in deterministic region-grouped order", () => {
+    expect(CATALOG).toHaveLength(36);
     expect(
       CATALOG.map((spot) => [spot.name, spot.region, spot.elevationMeters]),
     ).toEqual(EXPECTED_SPOTS);
     expect(new Set(CATALOG.map((spot) => spot.id)).size).toBe(CATALOG.length);
+  });
+
+  it("defines all 12 Czech mountain and hill regions in West-to-East order and groups the Catalog accordingly", () => {
+    expect(ALL_REGIONS).toEqual([
+      "Ašsko",
+      "Krušné hory",
+      "Šumava",
+      "Česká Sibiř",
+      "Ještědský hřbet",
+      "Jizerské hory",
+      "Krkonoše",
+      "Orlické hory",
+      "Králický Sněžník",
+      "Jeseníky",
+      "Beskydy",
+      "Javorníky",
+    ]);
+
+    const seen = new Set<Region>();
+    let previous: Region | null = null;
+    const order: Region[] = [];
+    for (const spot of CATALOG) {
+      if (spot.region !== previous) {
+        expect(seen.has(spot.region)).toBe(false);
+        seen.add(spot.region);
+        order.push(spot.region);
+        previous = spot.region;
+      }
+    }
+    expect(order).toEqual([
+      "Ašsko",
+      "Krušné hory",
+      "Šumava",
+      "Česká Sibiř",
+      "Ještědský hřbet",
+      "Jizerské hory",
+      "Krkonoše",
+      "Jeseníky",
+      "Beskydy",
+    ]);
   });
 
   it("uses verified live HLS and Holidayinfo recorded feeds, Czech coordinates, and typed per-metric ObservationSources", () => {
@@ -86,5 +188,76 @@ describe("Catalog", () => {
       ],
       snowDepth: [{ provider: "chmi-10m", stationId: "0-203-0-11633" }],
     });
+  });
+
+  it("curates every Western and Central recorded TV Panorama Spot with verified camera metadata and operator", () => {
+    for (const [id, region, cameraId, cameraAlias, elevationMeters] of NEW_RECORDED_SPOTS) {
+      const spot = CATALOG.find((candidate) => candidate.id === id);
+      expect(spot, id).toBeDefined();
+      expect(spot?.region).toBe(region);
+      expect(spot?.elevationMeters).toBe(elevationMeters);
+      expect(spot?.operator?.trim()).toBeTruthy();
+      expect(spot?.feed).toEqual({
+        feedType: "recorded",
+        provider: "holidayinfo",
+        cameraId,
+        cameraAlias,
+      });
+      const allSources = [
+        ...(spot?.sources.temperature ?? []),
+        ...(spot?.sources.wind ?? []),
+        ...(spot?.sources.snowDepth ?? []),
+      ];
+      expect(allSources.length, id).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps higher-quality live feeds on overlapping Klínovec and Rokytnice resorts without duplication", () => {
+    const recordedCameraIds = CATALOG.filter(
+      (spot) => spot.feed.feedType === "recorded",
+    ).map((spot) => (spot.feed.feedType === "recorded" ? spot.feed.cameraId : ""));
+    expect(recordedCameraIds).not.toContain("2103");
+    expect(recordedCameraIds).not.toContain("2107");
+
+    const liveIds = CATALOG.filter((spot) => spot.feed.feedType === "live").map(
+      (spot) => spot.id,
+    );
+    expect(liveIds).toEqual(
+      expect.arrayContaining([
+        "lysa-hora-rokytnice",
+        "klinovec-ptz-jachymovska",
+        "klinovec-premostena",
+      ]),
+    );
+  });
+
+  it("excludes non-mountain city cameras and static JPEG snapshots", () => {
+    for (const spot of CATALOG) {
+      expect(spot.name).not.toMatch(/Praha|Hradec Králové|Humpolec|Prostějov/);
+      if (spot.feed.feedType === "recorded") {
+        expect(CITY_CAMERA_IDS.has(spot.feed.cameraId)).toBe(false);
+      }
+      if (spot.feed.feedType === "live") {
+        expect(spot.feed.url).not.toMatch(/\.(?:jpe?g|png)(?:\?|$)/i);
+      }
+    }
+  });
+
+  it("deliberately omits metrics with no qualifying ADR-0003 ObservationSource", () => {
+    const sourceOf = (id: string) => {
+      const spot = CATALOG.find((candidate) => candidate.id === id);
+      if (!spot) {
+        throw new Error(`Missing Spot ${id}`);
+      }
+      return spot.sources;
+    };
+
+    expect(sourceOf("as-vrch-haj").snowDepth).toEqual([]);
+    expect(sourceOf("lipno-yetti").snowDepth).toEqual([]);
+    expect(sourceOf("moninec-bobovka").snowDepth).toEqual([]);
+    expect(sourceOf("moninec-lanovka").snowDepth).toEqual([]);
+    expect(sourceOf("jested-skalka").snowDepth).toEqual([]);
+    expect(sourceOf("hofmanky").temperature).toEqual([]);
+    expect(sourceOf("mala-upa-u-kostela").wind).toEqual([]);
   });
 });

@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import {
   blockAudioAutoplayUntilGesture,
   installOfflineRoutes,
+  waitForCount,
+  waitForText,
 } from "./offline-routes";
 
 test("boots offline with the first Spot, Czech Overlay, and zero errors", async ({ page }) => {
@@ -21,18 +23,21 @@ test("boots offline with the first Spot, Czech Overlay, and zero errors", async 
 
   await expect(page.locator(".lower-third")).toBeVisible();
   await expect(page.locator(".lower-third-name")).toHaveText(
-    "Lysá hora (Rokytnice n. J.)",
+    "Aš – vrch Háj",
   );
-  await expect(page.locator(".lower-third-region")).toHaveText("Krkonoše");
+  await expect(page.locator(".lower-third-region")).toHaveText("Ašsko");
   await expect(page.locator(".lower-third-elevation")).toContainText(
-    "1 312 m n. m.",
+    "750 m n. m.",
   );
-  await expect(page.locator(".live-badge")).toContainText("LIVE");
+  await expect(page.locator(".live-badge")).toContainText("RECORDED");
+  await expect(page.locator(".live-badge-dot")).toHaveCount(0);
 
   await expect(
     page.locator(".lower-third-metric-label", { hasText: "Teplota" }),
   ).toBeVisible();
-  await expect(page.locator(".lower-third-metric-value")).toContainText(["-3,5 °C"]);
+  await expect(page.locator(".lower-third-metric-value")).toContainText([
+    "+1,5 °C",
+  ]);
   await expect(
     page.locator(".lower-third-metric-label", { hasText: "Počasí" }),
   ).toHaveCount(0);
@@ -73,15 +78,13 @@ test("switching Spots removes the outgoing video and keeps every video muted", a
   await page.goto("/");
 
   await expect(page.locator(".lower-third-name")).toHaveText(
-    "Lysá hora (Rokytnice n. J.)",
+    "Aš – vrch Háj",
   );
   await expect(page.locator("video")).toHaveCount(1);
   const outgoing = await page.locator("video").first().elementHandle();
 
-  await expect(page.locator(".lower-third-name")).toHaveText("Dvoračky Panorama", {
-    timeout: 30_000,
-  });
-  await expect(page.locator("video")).toHaveCount(1, { timeout: 10_000 });
+  await waitForText(page, page.locator(".lower-third-name"), "Plešivec", 30_000);
+  await waitForCount(page, page.locator("video"), 1, 10_000);
   await expect(page.locator(".lower-third-metric")).toHaveCount(0);
 
   expect(

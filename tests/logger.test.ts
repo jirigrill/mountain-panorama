@@ -145,9 +145,11 @@ describe("logger", () => {
 
   it("warns on upstream ČHMÚ errors and returns a 503 api.response warning", async () => {
     const { logger, entries } = createMemoryLogger();
-    const spot = CATALOG[0];
+    const spot = CATALOG.find(
+      (candidate) => candidate.id === "lysa-hora-rokytnice",
+    );
     if (!spot) {
-      throw new Error("Expected at least one spot in CATALOG");
+      throw new Error("Expected the Lysá hora Spot in CATALOG");
     }
     const fetchFn: FetchFn = () => Promise.reject(new Error("network down"));
 
@@ -176,9 +178,11 @@ describe("logger", () => {
   it("logs frontend spot transitions, direct /api/conditions fetches, and cache hits", async () => {
     const { logger, entries } = createMemoryLogger();
     const { factory, handlers } = createStubSlotFactory();
-    const spot = CATALOG[0];
+    const spot = CATALOG.find(
+      (candidate) => candidate.feed.feedType === "live",
+    );
     if (!spot) {
-      throw new Error("Expected at least one spot in CATALOG");
+      throw new Error("Expected at least one live spot in CATALOG");
     }
 
     const fetchFn: FetchFn = () =>

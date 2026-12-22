@@ -31,7 +31,20 @@ export interface AudioBucket {
   get(key: string, range?: AudioByteRange): Promise<AudioObject | null>;
 }
 
-export type Region = "Krkonoše" | "Krušné hory" | "Jeseníky" | "Beskydy";
+/** Czech mountain and hill regions in West-to-East broadcast tour order. */
+export type Region =
+  | "Ašsko"
+  | "Krušné hory"
+  | "Šumava"
+  | "Česká Sibiř"
+  | "Ještědský hřbet"
+  | "Jizerské hory"
+  | "Krkonoše"
+  | "Orlické hory"
+  | "Králický Sněžník"
+  | "Jeseníky"
+  | "Beskydy"
+  | "Javorníky";
 
 export type FeedType = "live" | "recorded";
 

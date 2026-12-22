@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
+import { CATALOG } from "../../src/catalog";
 
 const HLS_PLAYLIST = readFixtureText("./fixtures/hls/index.m3u8");
 const HLS_SEGMENTS = new Map<string, Buffer>(
@@ -11,10 +12,12 @@ const HLS_SEGMENTS = new Map<string, Buffer>(
 );
 const SILENT_MP3 = readFixture("./fixtures/audio/silent.mp3");
 const RECORDED_MP4 = readFixture("./fixtures/recorded/snezka.mp4");
-const RECORDED_FEED_SPOT_ID = "snezka-horni-stanice";
-const RECORDED_CLIP_URL =
-  "https://holidayinfo.test/hol3_data.php?type=camvideo&ext=mp4&camid=2187&dt=20261222110819";
+const RECORDED_CLIP_DT = "20261222110819";
 const CONDITIONS = new Map<string, string>([
+  [
+    "as-vrch-haj",
+    readFixtureText("./fixtures/conditions/as-vrch-haj.json"),
+  ],
   [
     "lysa-hora-rokytnice",
     readFixtureText("./fixtures/conditions/lysa-hora-rokytnice.json"),
@@ -190,14 +193,23 @@ async function fulfilFeed(
     });
     return;
   }
-  if (spotId !== RECORDED_FEED_SPOT_ID) {
+  const spot = CATALOG.find((candidate) => candidate.id === spotId);
+  if (spot === undefined || spot.feed.feedType !== "recorded") {
     await route.fulfill({
-      status: 404,
+      status: spot === undefined ? 404 : 400,
       headers: { ...CORS_HEADERS, "content-type": "application/json; charset=utf-8" },
-      body: JSON.stringify({ error: "unknown_spot", playable: false }),
+      body: JSON.stringify({
+        error: spot === undefined ? "unknown_spot" : "not_recorded",
+        playable: false,
+      }),
     });
     return;
   }
+  const clipUrl =
+    "https://holidayinfo.test/hol3_data.php?type=camvideo&ext=mp4&camid=" +
+    encodeURIComponent(spot.feed.cameraId) +
+    "&dt=" +
+    RECORDED_CLIP_DT;
   await route.fulfill({
     status: 200,
     headers: {
@@ -207,7 +219,7 @@ async function fulfilFeed(
     body: JSON.stringify({
       playable: true,
       feedType: "recorded",
-      url: RECORDED_CLIP_URL,
+      url: clipUrl,
       capturedAtMs: Date.now(),
     }),
   });
@@ -293,6 +305,46 @@ async function fulfilConditions(
 
 function isLocalHost(hostname: string): boolean {
   return hostname === "127.0.0.1" || hostname === "localhost";
+}
+
+export async function waitForText(
+  page: Page,
+  locator: Locator,
+  expected: string | RegExp,
+  timeoutMs = 30_000,
+): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  let last = "";
+  while (Date.now() < deadline) {
+    last = (await locator.textContent()) ?? "";
+    const matches =
+      typeof expected === "string" ? last === expected : expected.test(last);
+    if (matches) {
+      return last;
+    }
+    await page.waitForTimeout(1_000);
+  }
+  throw new Error(
+    `Timed out waiting for text ${String(expected)}; last was ${last}`,
+  );
+}
+
+export async function waitForCount(
+  page: Page,
+  locator: Locator,
+  expected: number,
+  timeoutMs = 10_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if ((await locator.count()) === expected) {
+      return;
+    }
+    await page.waitForTimeout(1_000);
+  }
+  throw new Error(
+    `Timed out waiting for count ${String(expected)}; last was ${String(await locator.count())}`,
+  );
 }
 
 function readFixture(relativePath: string): Buffer {

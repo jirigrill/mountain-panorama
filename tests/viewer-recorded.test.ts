@@ -237,8 +237,9 @@ describe("ViewerController recorded feed resolution", () => {
     expect(resolvedFeed).toMatchObject({
       feedType: "recorded",
       provider: "holidayinfo",
-      cameraId: "2187",
-      cameraAlias: "ldsnezka",
+      cameraId: recorded.feed.feedType === "recorded" ? recorded.feed.cameraId : "",
+      cameraAlias:
+        recorded.feed.feedType === "recorded" ? recorded.feed.cameraAlias : "",
     });
     expect(resolvedFeed?.url).toBe(
       `https://holidayinfo.test/recorded/${recorded.id}.mp4?dt=20261222110819`,

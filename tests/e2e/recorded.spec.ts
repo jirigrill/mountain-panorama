@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { installOfflineRoutes } from "./offline-routes";
+import { installOfflineRoutes, waitForText } from "./offline-routes";
 
-test("transitions live to recorded and back to live with distinct Overlay badges", async ({
+test("transitions recorded to live and back to recorded with distinct Overlay badges", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(100_000);
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => {
     pageErrors.push(error.message);
@@ -13,33 +13,18 @@ test("transitions live to recorded and back to live with distinct Overlay badges
   await installOfflineRoutes(page);
   await page.goto("/");
 
-  await expect(page.locator(".lower-third-name")).toHaveText(
-    "Lysá hora (Rokytnice n. J.)",
+  await waitForText(page, page.locator(".lower-third-name"), "Aš – vrch Háj");
+  await waitForText(page, page.locator(".live-badge"), "RECORDED");
+  expect(await page.locator(".live-badge").getAttribute("class")).toContain(
+    "recorded",
   );
-  await expect(page.locator(".live-badge")).toHaveText("LIVE");
-  await expect(page.locator(".live-badge-dot")).toHaveCount(1);
-
-  await expect(page.locator(".lower-third-name")).toHaveText(
-    "Dvoračky Panorama",
-    { timeout: 30_000 },
-  );
-  await expect(page.locator(".live-badge")).toHaveText("LIVE");
-  await expect(page.locator(".live-badge-dot")).toHaveCount(1);
-
-  await expect(page.locator(".lower-third-name")).toHaveText(
-    "Sněžka – horní stanice",
-    { timeout: 30_000 },
-  );
-  await expect(page.locator(".live-badge")).toHaveText("RECORDED");
-  await expect(page.locator(".live-badge")).toHaveClass(/recorded/);
-  await expect(page.locator(".live-badge-dot")).toHaveCount(0);
+  expect(await page.locator(".live-badge-dot").count()).toBe(0);
 
   const recordedVideo = page.locator("video.video-slot.active").first();
-  await expect(recordedVideo).toHaveAttribute(
-    "src",
-    /holidayinfo\.test\/hol3_data\.php\?type=camvideo/,
+  expect(await recordedVideo.getAttribute("src")).toMatch(
+    /holidayinfo\.test\/hol3_data\.php\?type=camvideo&ext=mp4&camid=2171/,
   );
-  await expect(recordedVideo).toHaveAttribute("muted", "");
+  expect(await recordedVideo.getAttribute("muted")).toBe("");
   const media = await recordedVideo.evaluate((video: HTMLVideoElement) => ({
     muted: video.muted,
     loop: video.loop,
@@ -53,12 +38,30 @@ test("transitions live to recorded and back to live with distinct Overlay badges
     paused: false,
   });
 
-  await expect(page.locator(".live-badge")).toHaveText("LIVE", {
-    timeout: 30_000,
-  });
-  await expect(page.locator(".live-badge-dot")).toHaveCount(1);
-  await expect(page.locator(".lower-third-name")).not.toHaveText(
-    "Sněžka – horní stanice",
+  await waitForText(page, page.locator(".lower-third-name"), "Plešivec", 35_000);
+  expect(await page.locator(".live-badge").textContent()).toBe("RECORDED");
+  expect(
+    await page.locator("video.video-slot.active").first().getAttribute("src"),
+  ).toMatch(
+    /holidayinfo\.test\/hol3_data\.php\?type=camvideo&ext=mp4&camid=2129/,
+  );
+
+  await waitForText(page, page.locator(".live-badge"), "LIVE", 35_000);
+  expect(await page.locator(".live-badge").getAttribute("class")).not.toContain(
+    "recorded",
+  );
+  expect(await page.locator(".live-badge-dot").count()).toBe(1);
+  expect(await page.locator(".lower-third-name").textContent()).not.toBe(
+    "Plešivec",
+  );
+
+  await waitForText(page, page.locator(".live-badge"), "RECORDED", 35_000);
+  expect(await page.locator(".live-badge").getAttribute("class")).toContain(
+    "recorded",
+  );
+  expect(await page.locator(".live-badge-dot").count()).toBe(0);
+  expect(await page.locator(".lower-third-name").textContent()).not.toBe(
+    "Plešivec",
   );
   expect(pageErrors).toEqual([]);
 });

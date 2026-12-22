@@ -111,8 +111,12 @@ function expectedLoadedFeed(spot: Spot): VideoFeed {
   };
 }
 
+const LIVE_CATALOG: Catalog = CATALOG.filter(
+  (spot) => spot.feed.feedType === "live",
+);
+
 function createViewer(
-  catalog: Catalog = CATALOG,
+  catalog: Catalog = LIVE_CATALOG,
   onState?: (state: ViewerState) => void,
 ) {
   const fake = createFakeSlotFactory();
@@ -141,7 +145,15 @@ function spotAt(catalog: Catalog, index: number): Spot {
 }
 
 function twoSpotCatalog(): Catalog {
-  return [spotAt(CATALOG, 0), spotAt(CATALOG, 1)];
+  return [spotAt(LIVE_CATALOG, 0), spotAt(LIVE_CATALOG, 1)];
+}
+
+function threeSpotCatalog(): Catalog {
+  return [
+    spotAt(LIVE_CATALOG, 0),
+    spotAt(LIVE_CATALOG, 1),
+    spotAt(LIVE_CATALOG, 2),
+  ];
 }
 
 describe("ViewerController StreamHealth timeouts", () => {
@@ -175,7 +187,8 @@ describe("ViewerController StreamHealth timeouts", () => {
   });
 
   it("tears down an errored standby feed and invisibly tries the next eligible candidate", async () => {
-    const { fake, viewer } = createViewer();
+    const catalog = threeSpotCatalog();
+    const { fake, viewer } = createViewer(catalog);
 
     viewer.start();
     handlersFor(fake.at(0)).onLive();
@@ -185,10 +198,10 @@ describe("ViewerController StreamHealth timeouts", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(fake.at(1).destroyed).toBe(true);
-    expect(viewer.getState().spot).toBe(spotAt(CATALOG, 0));
+    expect(viewer.getState().spot).toBe(spotAt(catalog, 0));
     expect(viewer.getState().streamHealth).toBe("live");
     expect(fake.created).toHaveLength(3);
-    expect(fake.at(2).feed).toEqual(expectedLoadedFeed(spotAt(CATALOG, 2)));
+    expect(fake.at(2).feed).toEqual(expectedLoadedFeed(spotAt(catalog, 2)));
   });
 
   it("switches early when the active feed stalls for 5 s without recovering", () => {
@@ -248,7 +261,7 @@ describe("ViewerController StreamHealth timeouts", () => {
   });
 
   it("fails and replaces a standby Spot that confirms live then stalls without recovering", async () => {
-    const catalog: Catalog = [spotAt(CATALOG, 0), spotAt(CATALOG, 1), spotAt(CATALOG, 2)];
+    const catalog = threeSpotCatalog();
     const { fake, viewer } = createViewer(catalog);
 
     viewer.start();
@@ -343,8 +356,9 @@ describe("ViewerController StreamHealth timeouts", () => {
     await fc.assert(
       fc.asyncProperty(events, async (sequence) => {
         vi.setSystemTime(0);
-        const { fake, viewer } = createViewer();
+        const { fake, viewer } = createViewer(CATALOG);
         viewer.start();
+        await vi.advanceTimersByTimeAsync(0);
 
         for (const event of sequence) {
           const handlers = handlersFor(fake.latest());
