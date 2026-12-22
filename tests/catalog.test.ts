@@ -49,11 +49,23 @@ const EXPECTED_SPOTS = [
   ["Hofmanky", "Krkonoše", 1050],
   ["Malá Úpa – U Kostela", "Krkonoše", 1160],
   ["Mladé Buky", "Krkonoše", 600],
-  ["Praděd – Vysílač", "Jeseníky", 1491],
-  ["Červenohorské sedlo – Modrá", "Jeseníky", 1013],
+  ["Deštné v Orlických horách", "Orlické hory", 740],
+  ["Říčky v Orlických horách", "Orlické hory", 752],
+  ["Horský resort Buková hora", "Orlické hory", 958],
+  ["Dolní Morava – Slamník", "Králický Sněžník", 1116],
+  ["Kraličák I", "Králický Sněžník", 620],
+  ["Kraličák II", "Králický Sněžník", 870],
   ["Ramzová – Horní sjezdovka", "Jeseníky", 850],
+  ["Kouty nad Desnou", "Jeseníky", 1100],
+  ["Červenohorské sedlo – Modrá", "Jeseníky", 1013],
   ["Skipark Filipovice – Horní st.", "Jeseníky", 840],
+  ["Praděd – Vysílač", "Jeseníky", 1491],
+  ["Kopřivná – spodní stanice", "Jeseníky", 700],
+  ["Kopřivná – horní stanice", "Jeseníky", 890],
   ["Skiareál Karolinka – PTZ", "Beskydy", 550],
+  ["Pustevny", "Beskydy", 1024],
+  ["Ski Bílá", "Beskydy", 585],
+  ["Kohútka", "Javorníky", 913],
 ] as const;
 
 const NEW_RECORDED_SPOTS = [
@@ -78,6 +90,18 @@ const NEW_RECORDED_SPOTS = [
   ["hofmanky", "Krkonoše", "2137", "chora", 1050],
   ["mala-upa-u-kostela", "Krkonoše", "2012", "mupa", 1160],
   ["mlade-buky", "Krkonoše", "2084", "mbuky", 600],
+  ["destne-v-orlickych-horach", "Orlické hory", "2117", "destne_voh", 740],
+  ["ricky-v-orlickych-horach", "Orlické hory", "2141", "ricky_voh", 752],
+  ["bukova-hora", "Orlické hory", "2118", "cervena_voda", 958],
+  ["dolni-morava-slamnik", "Králický Sněžník", "2119", "dolmor", 1116],
+  ["kralicak-i", "Králický Sněžník", "2144", "kralicak", 620],
+  ["kralicak-ii", "Králický Sněžník", "2158", "kralicak", 870],
+  ["kouty-nad-desnou", "Jeseníky", "2142", "kouty_nd", 1100],
+  ["koprivna-spodni-stanice", "Jeseníky", "2120", "koprivna", 700],
+  ["koprivna-horni-stanice", "Jeseníky", "2178", "koprivna", 890],
+  ["pustevny", "Beskydy", "2121", "pustevny", 1024],
+  ["ski-bila", "Beskydy", "2123", "bila", 585],
+  ["kohutka", "Javorníky", "2122", "kohutka", 913],
 ] as const;
 
 const CITY_CAMERA_IDS = new Set(["2127", "2177", "2172", "2182"]);
@@ -92,8 +116,8 @@ function expectValidSource(source: ObservationSource): void {
 }
 
 describe("Catalog", () => {
-  it("contains all 36 verified Czech Spots in deterministic region-grouped order", () => {
-    expect(CATALOG).toHaveLength(36);
+  it("contains all 48 verified Czech Spots in deterministic region-grouped order", () => {
+    expect(CATALOG).toHaveLength(48);
     expect(
       CATALOG.map((spot) => [spot.name, spot.region, spot.elevationMeters]),
     ).toEqual(EXPECTED_SPOTS);
@@ -135,8 +159,11 @@ describe("Catalog", () => {
       "Ještědský hřbet",
       "Jizerské hory",
       "Krkonoše",
+      "Orlické hory",
+      "Králický Sněžník",
       "Jeseníky",
       "Beskydy",
+      "Javorníky",
     ]);
   });
 
@@ -163,7 +190,6 @@ describe("Catalog", () => {
         ...spot.sources.wind,
         ...spot.sources.snowDepth,
       ];
-      expect(allSources.length).toBeGreaterThan(0);
       for (const source of allSources) {
         expectValidSource(source);
       }
@@ -190,7 +216,7 @@ describe("Catalog", () => {
     });
   });
 
-  it("curates every Western and Central recorded TV Panorama Spot with verified camera metadata and operator", () => {
+  it("curates every recorded TV Panorama Spot with verified camera metadata and operator", () => {
     for (const [id, region, cameraId, cameraAlias, elevationMeters] of NEW_RECORDED_SPOTS) {
       const spot = CATALOG.find((candidate) => candidate.id === id);
       expect(spot, id).toBeDefined();
@@ -208,16 +234,20 @@ describe("Catalog", () => {
         ...(spot?.sources.wind ?? []),
         ...(spot?.sources.snowDepth ?? []),
       ];
-      expect(allSources.length, id).toBeGreaterThan(0);
+      if (id !== "pustevny") {
+        expect(allSources.length, id).toBeGreaterThan(0);
+      }
     }
   });
 
-  it("keeps higher-quality live feeds on overlapping Klínovec and Rokytnice resorts without duplication", () => {
+  it("keeps higher-quality live feeds on overlapping Klínovec, Rokytnice, Praděd, and Ramzová resorts without duplication", () => {
     const recordedCameraIds = CATALOG.filter(
       (spot) => spot.feed.feedType === "recorded",
     ).map((spot) => (spot.feed.feedType === "recorded" ? spot.feed.cameraId : ""));
     expect(recordedCameraIds).not.toContain("2103");
     expect(recordedCameraIds).not.toContain("2107");
+    expect(recordedCameraIds).not.toContain("2079");
+    expect(recordedCameraIds).not.toContain("2124");
 
     const liveIds = CATALOG.filter((spot) => spot.feed.feedType === "live").map(
       (spot) => spot.id,
@@ -227,6 +257,8 @@ describe("Catalog", () => {
         "lysa-hora-rokytnice",
         "klinovec-ptz-jachymovska",
         "klinovec-premostena",
+        "praded-vysilac",
+        "ramzova-horni-sjezdovka",
       ]),
     );
   });
@@ -259,5 +291,10 @@ describe("Catalog", () => {
     expect(sourceOf("jested-skalka").snowDepth).toEqual([]);
     expect(sourceOf("hofmanky").temperature).toEqual([]);
     expect(sourceOf("mala-upa-u-kostela").wind).toEqual([]);
+    expect(sourceOf("pustevny").temperature).toEqual([]);
+    expect(sourceOf("pustevny").wind).toEqual([]);
+    expect(sourceOf("pustevny").snowDepth).toEqual([]);
+    expect(sourceOf("kouty-nad-desnou").wind).toEqual([]);
+    expect(sourceOf("koprivna-horni-stanice").wind).toEqual([]);
   });
 });

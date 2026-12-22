@@ -16,11 +16,11 @@ pnpm exec vite preview  # Preview the production build
 pnpm exec vite build && pnpm exec wrangler dev  # Full Worker + remote R2 locally
 ```
 
-The Catalog lives in `src/catalog.ts` and contains 36 verified Czech mountain `Spot`s
-across the nine Western and Central regions populated so far (`Ašsko`, `Krušné hory`,
-`Šumava`, `Česká Sibiř`, `Ještědský hřbet`, `Jizerské hory`, `Krkonoše`, `Jeseníky`,
-`Beskydy`) within the 12-region West-to-East taxonomy. It combines 14 live `ACAO: *` HLS
-`Spot`s with 22 recorded Holidayinfo panoramic clips, including `Sněžka – horní stanice`.
+The Catalog lives in `src/catalog.ts` and contains 48 verified Czech mountain `Spot`s
+across all 12 ČT Panorama regions in West-to-East order (`Ašsko`, `Krušné hory`, `Šumava`,
+`Česká Sibiř`, `Ještědský hřbet`, `Jizerské hory`, `Krkonoše`, `Orlické hory`,
+`Králický Sněžník`, `Jeseníky`, `Beskydy`, `Javorníky`). It combines 14 live `ACAO: *` HLS
+`Spot`s with 34 recorded Holidayinfo panoramic clips, including `Sněžka – horní stanice`.
 Recorded clip URLs are resolved on demand through the Worker `GET /api/feed/:spotId`
 endpoint (2-hour freshness cutoff, short-TTL cached metadata, direct MP4 playback without
 proxying video bytes).

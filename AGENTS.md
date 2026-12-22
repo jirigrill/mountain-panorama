@@ -16,7 +16,7 @@ Offline-first TypeScript Czech mountain panorama & ambient audio viewer (ČT Spo
 - [GLOSSARY.md](./GLOSSARY.md) — canonical domain vocabulary (`Spot`, `Catalog`, `VideoFeed`, `StreamHealth`, `Conditions`, `Overlay`, `Soundtrack`, `Track`).
 - [CODING_STANDARDS.md](./CODING_STANDARDS.md) — engineering standards and property-based testing rules.
 - `src/contracts.ts` — shared domain types and dependency seams.
-- `src/catalog.ts` — static typed Catalog of 36 verified Czech mountain Spots (14 live HLS + 22 recorded Holidayinfo clips) across the Western/Central regions, within the 12-region West-to-East taxonomy.
+- `src/catalog.ts` — static typed Catalog of 48 verified Czech mountain Spots (14 live HLS + 34 recorded Holidayinfo clips) across all 12 regions in West-to-East order.
 - `tests/e2e/` — Playwright end-to-end tests.
 - `pnpm dev` / `.logs/dev.jsonl` — unified Vite + Worker dev server and JSONL logs (see [README.md](./README.md#debug-logging-and-observability)).
 

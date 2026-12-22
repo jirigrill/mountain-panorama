@@ -15,11 +15,13 @@ const dwd = (stationId: string): ObservationSource => ({
  *
  * Order is deterministic and region-grouped West → East for the broadcast tour:
  * Ašsko → Krušné hory → Šumava → Česká Sibiř → Ještědský hřbet → Jizerské hory
- * → Krkonoše → Jeseníky → Beskydy (future tickets fill Orlické hory, Králický Sněžník, Javorníky).
+ * → Krkonoše → Orlické hory → Králický Sněžník → Jeseníky → Beskydy → Javorníky.
  *
- * Overlap curation: live HLS Klínovec (2560×1440 / 1920×1080) and Rokytnice
- * (Lysá hora 4K) feeds are higher quality than the 1080p recorded Holidayinfo
- * cameras 2107 and 2103, so those recorded duplicates are intentionally omitted.
+ * Overlap curation: live HLS Klínovec (2560×1440 / 1920×1080), Rokytnice
+ * (Lysá hora 4K), Praděd (1080p/25fps ~2.1 Mbps) and Ramzová (1080p/15fps
+ * ~960 kbps) feeds are higher quality than the periodic 1080p ~687 kbps
+ * recorded Holidayinfo cameras 2107, 2103, 2124 and 2079, so those recorded
+ * duplicates are intentionally omitted.
  *
  * Each Spot defines:
  * - `coordinates` (`{ lat, lon }`) and `elevationMeters`: verified location used to audit proximity/elevation guardrails (ADR-0003).
@@ -615,37 +617,117 @@ export const CATALOG: Catalog = [
     },
   },
   {
-    id: "praded-vysilac",
-    name: "Praděd – Vysílač",
-    region: "Jeseníky",
-    coordinates: { lat: 50.0832, lon: 17.2309 },
-    elevationMeters: 1491,
-    operator: "WebCamLive.cz",
+    id: "destne-v-orlickych-horach",
+    name: "Deštné v Orlických horách",
+    region: "Orlické hory",
+    coordinates: { lat: 50.2931, lon: 16.3714 },
+    elevationMeters: 740,
+    operator: "Skicentrum Deštné v Orlických horách",
     feed: {
-      url: "https://media.webcamlive.cz/webcamlive/streams/cam547.m3u8",
-      feedType: "live",
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2117",
+      cameraAlias: "destne_voh",
     },
     sources: {
-      temperature: [chmi("0-203-0-11735"), chmi("0-203-0-20201004002")],
-      wind: [chmi("0-203-0-11735")],
-      snowDepth: [chmi("0-203-0-20201004002")],
+      temperature: [chmi("0-20000-0-11669"), chmi("0-203-0-11674")],
+      wind: [chmi("0-20000-0-11669"), chmi("0-203-0-11674")],
+      snowDepth: [chmi("0-203-0-11674"), chmi("0-203-0-10201001001")],
     },
   },
   {
-    id: "cervenehorske-sedlo-modra",
-    name: "Červenohorské sedlo – Modrá",
-    region: "Jeseníky",
-    coordinates: { lat: 50.125, lon: 17.1547 },
-    elevationMeters: 1013,
-    operator: "WebCamLive.cz",
+    id: "ricky-v-orlickych-horach",
+    name: "Říčky v Orlických horách",
+    region: "Orlické hory",
+    coordinates: { lat: 50.2092, lon: 16.4524 },
+    elevationMeters: 752,
+    operator: "Ski centrum Říčky v Orlických horách",
     feed: {
-      url: "https://media.webcamlive.cz/webcamlive/streams/cam815.m3u8",
-      feedType: "live",
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2141",
+      cameraAlias: "ricky_voh",
     },
     sources: {
-      temperature: [chmi("0-203-0-20202006001"), chmi("0-203-0-41001017002")],
-      wind: [],
-      snowDepth: [chmi("0-203-0-20404066002"), chmi("0-203-0-20202006001")],
+      temperature: [chmi("0-203-0-10201001001"), chmi("0-203-0-11674")],
+      wind: [chmi("0-20000-0-11669"), chmi("0-203-0-11674")],
+      snowDepth: [chmi("0-203-0-10201001001"), chmi("0-203-0-10201037002")],
+    },
+  },
+  {
+    id: "bukova-hora",
+    name: "Horský resort Buková hora",
+    region: "Orlické hory",
+    coordinates: { lat: 50.02, lon: 16.685 },
+    elevationMeters: 958,
+    operator: "Horský resort Buková hora",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2118",
+      cameraAlias: "cervena_voda",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-10202014002")],
+      wind: [chmi("0-203-0-41001001001")],
+      snowDepth: [chmi("0-203-0-10202014002")],
+    },
+  },
+  {
+    id: "dolni-morava-slamnik",
+    name: "Dolní Morava – Slamník",
+    region: "Králický Sněžník",
+    coordinates: { lat: 50.1238, lon: 16.7928 },
+    elevationMeters: 1116,
+    operator: "Horský resort Dolní Morava",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2119",
+      cameraAlias: "dolmor",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-41001001001"), chmi("0-203-0-10202014002")],
+      wind: [chmi("0-203-0-41001001001")],
+      snowDepth: [chmi("0-203-0-41001001001"), chmi("0-203-0-10202014002")],
+    },
+  },
+  {
+    id: "kralicak-i",
+    name: "Kraličák I",
+    region: "Králický Sněžník",
+    coordinates: { lat: 50.16114, lon: 16.90224 },
+    elevationMeters: 620,
+    operator: "KRALIČÁK, s.r.o.",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2144",
+      cameraAlias: "kralicak",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-10202005001")],
+      wind: [chmi("0-203-0-10202005001")],
+      snowDepth: [chmi("0-203-0-41001034001")],
+    },
+  },
+  {
+    id: "kralicak-ii",
+    name: "Kraličák II",
+    region: "Králický Sněžník",
+    coordinates: { lat: 50.16114, lon: 16.90224 },
+    elevationMeters: 870,
+    operator: "KRALIČÁK, s.r.o.",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2158",
+      cameraAlias: "kralicak",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-41001017002"), chmi("0-203-0-11704")],
+      wind: [chmi("0-203-0-41001001001")],
+      snowDepth: [chmi("0-203-0-41001017002")],
     },
   },
   {
@@ -666,6 +748,42 @@ export const CATALOG: Catalog = [
     },
   },
   {
+    id: "kouty-nad-desnou",
+    name: "Kouty nad Desnou",
+    region: "Jeseníky",
+    coordinates: { lat: 50.0886522, lon: 17.1160778 },
+    elevationMeters: 1100,
+    operator: "Ski areál Kouty nad Desnou",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2142",
+      cameraAlias: "kouty_nd",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-20202012001"), chmi("0-203-0-20202006001")],
+      wind: [],
+      snowDepth: [chmi("0-203-0-20404066002"), chmi("0-203-0-20202012001")],
+    },
+  },
+  {
+    id: "cervenehorske-sedlo-modra",
+    name: "Červenohorské sedlo – Modrá",
+    region: "Jeseníky",
+    coordinates: { lat: 50.125, lon: 17.1547 },
+    elevationMeters: 1013,
+    operator: "WebCamLive.cz",
+    feed: {
+      url: "https://media.webcamlive.cz/webcamlive/streams/cam815.m3u8",
+      feedType: "live",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-20202006001"), chmi("0-203-0-41001017002")],
+      wind: [],
+      snowDepth: [chmi("0-203-0-20404066002"), chmi("0-203-0-20202006001")],
+    },
+  },
+  {
     id: "filipovice-horni-stanice",
     name: "Skipark Filipovice – Horní st.",
     region: "Jeseníky",
@@ -683,6 +801,61 @@ export const CATALOG: Catalog = [
     },
   },
   {
+    id: "praded-vysilac",
+    name: "Praděd – Vysílač",
+    region: "Jeseníky",
+    coordinates: { lat: 50.0832, lon: 17.2309 },
+    elevationMeters: 1491,
+    operator: "WebCamLive.cz",
+    feed: {
+      url: "https://media.webcamlive.cz/webcamlive/streams/cam547.m3u8",
+      feedType: "live",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-11735"), chmi("0-203-0-20201004002")],
+      wind: [chmi("0-203-0-11735")],
+      snowDepth: [chmi("0-203-0-20201004002")],
+    },
+  },
+  {
+    id: "koprivna-spodni-stanice",
+    name: "Kopřivná – spodní stanice",
+    region: "Jeseníky",
+    coordinates: { lat: 50.0344681, lon: 17.3070942 },
+    elevationMeters: 700,
+    operator: "SKIAREÁL KOPŘIVNÁ",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2120",
+      cameraAlias: "koprivna",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-11733"), chmi("0-203-0-11736")],
+      wind: [chmi("0-203-0-11736"), chmi("0-203-0-11737")],
+      snowDepth: [chmi("0-203-0-41001061001"), chmi("0-203-0-11736")],
+    },
+  },
+  {
+    id: "koprivna-horni-stanice",
+    name: "Kopřivná – horní stanice",
+    region: "Jeseníky",
+    coordinates: { lat: 50.0344681, lon: 17.3070942 },
+    elevationMeters: 890,
+    operator: "SKIAREÁL KOPŘIVNÁ",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2178",
+      cameraAlias: "koprivna",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-20202006001"), chmi("0-203-0-11733")],
+      wind: [],
+      snowDepth: [chmi("0-203-0-20202006001"), chmi("0-203-0-41001061001")],
+    },
+  },
+  {
     id: "karolinka-ptz",
     name: "Skiareál Karolinka – PTZ",
     region: "Beskydy",
@@ -697,6 +870,63 @@ export const CATALOG: Catalog = [
       temperature: [chmi("0-203-0-41101014001"), chmi("0-203-0-11794")],
       wind: [chmi("0-203-0-11794"), chmi("0-203-0-41101042002")],
       snowDepth: [chmi("0-203-0-41101014001"), chmi("0-203-0-11794")],
+    },
+  },
+  {
+    id: "pustevny",
+    name: "Pustevny",
+    region: "Beskydy",
+    coordinates: { lat: 49.4898, lon: 18.264 },
+    elevationMeters: 1024,
+    operator: "Lyžařské středisko Pustevny",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2121",
+      cameraAlias: "pustevny",
+    },
+    sources: {
+      temperature: [],
+      wind: [],
+      snowDepth: [],
+    },
+  },
+  {
+    id: "ski-bila",
+    name: "Ski Bílá",
+    region: "Beskydy",
+    coordinates: { lat: 49.433, lon: 18.4595 },
+    elevationMeters: 585,
+    operator: "SKI Bílá Služby s.r.o.",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2123",
+      cameraAlias: "bila",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-20301006002"), chmi("0-203-0-11794")],
+      wind: [chmi("0-203-0-11794"), chmi("0-203-0-11793")],
+      snowDepth: [chmi("0-203-0-20301006002"), chmi("0-203-0-11794")],
+    },
+  },
+  {
+    id: "kohutka",
+    name: "Kohútka",
+    region: "Javorníky",
+    coordinates: { lat: 49.2904, lon: 18.2246 },
+    elevationMeters: 913,
+    operator: "SKI CENTRUM KOHÚTKA, a.s.",
+    feed: {
+      feedType: "recorded",
+      provider: "holidayinfo",
+      cameraId: "2122",
+      cameraAlias: "kohutka",
+    },
+    sources: {
+      temperature: [chmi("0-203-0-41101024001")],
+      wind: [chmi("0-203-0-11793")],
+      snowDepth: [chmi("0-203-0-41101024001")],
     },
   },
 ];
