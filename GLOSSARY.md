@@ -13,11 +13,11 @@ The curated, region-ordered collection of Spots that the viewer cycles through.
 _Avoid_: Playlist (reserved for Soundtrack), feed list, database
 
 **VideoFeed**:
-A continuous live video stream attached 1:1 to a Spot (no static snapshots or recorded clips in v1).
-_Avoid_: Frame, snapshot, webcam, recorded clip
+A live video stream (`live`) or periodic recorded panoramic clip (`recorded`) attached 1:1 to a Spot (no static snapshots).
+_Avoid_: Frame, snapshot, webcam
 
 **StreamHealth**:
-Whether a Spot's VideoFeed is currently `live` (playable) or `unavailable`, checked before or during playback.
+Whether a Spot's VideoFeed is currently playable (live and streaming, or a fresh recorded clip) or `unavailable`, checked before or during playback.
 _Avoid_: Liveness, playback state, online status
 
 **Conditions**:
@@ -29,7 +29,7 @@ A verified external weather or snow station or feed that provides measured obser
 _Avoid_: Endpoint, weather API, provider, station (when referring to the general concept)
 
 **Overlay**:
-Non-intrusive metadata strip displaying a Spot's identity and available Conditions over the live video, gracefully hiding any metric that is unavailable or zero-snow in summer.
+Non-intrusive metadata strip displaying a Spot's identity, feed type (`LIVE` or `RECORDED`), and available Conditions over the video, gracefully hiding any metric that is unavailable or zero-snow in summer.
 _Avoid_: HUD, banner
 
 **Soundtrack**:
